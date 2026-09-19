@@ -1,0 +1,42 @@
+{
+  "timestamp": 1780218812,
+  "media": [
+    
+  ],
+  "label_values": [
+    {
+      "label": "URL",
+      "value": "https://www.instagram.com/p/DY4nFx-JeRoRmkKrU5ZDiCwDzMV06iZCXsmq5k0/",
+      "href": "https://www.instagram.com/p/DY4nFx-JeRoRmkKrU5ZDiCwDzMV06iZCXsmq5k0/"
+    },
+    {
+      "dict": [
+        
+      ],
+      "title": "Tagar"
+    },
+    {
+      "dict": [
+        {
+          "dict": [
+            {
+              "label": "URL",
+              "value": ""
+            },
+            {
+              "label": "Nama",
+              "value": "c"
+            },
+            {
+              "label": "Nama pengguna",
+              "value": "darkmoonlght"
+            }
+          ],
+          "title": ""
+        }
+      ],
+      "title": "Pemilik"
+    }
+  ],
+  "fbid": "18132882538582143"
+}

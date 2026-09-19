@@ -10,6 +10,8 @@ session_v2/
 credentials.json
 token.json
 cookies.txt
+config/credentials/ig_session.json
+config/credentials/ig_cookies.txt
 .env
 .env.local
 .env.development.local
@@ -60,3 +62,5 @@ gallery-dl/
 supabase.sql
 data/
 config/
+ai.md
+cookies.txt

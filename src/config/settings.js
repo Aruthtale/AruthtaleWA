@@ -12,16 +12,12 @@ export const settings = {
     browserCookies: process.env.BROWSER_COOKIES || 'chrome',
     cookiesPath: process.env.COOKIES_PATH || null,
     
-    // API Keys — Tier 1: NVIDIA NIM (Primary)
-    nvidiaKey: process.env.NVIDIA_API_KEY,
-    // API Keys — Tier 2: Groq LPU (Fallback)
-    groqKey: process.env.GROQ_API_KEY,
-    // API Keys — Tier 3: Emergency Backup
-    openRouterKey: process.env.OPENROUTER_API_KEY,
-    geminiKey: process.env.GEMINI_API_KEY,
-    cerebrasKey: process.env.CEREBRAS_API_KEY,
-    // Legacy
-    kimiKey: process.env.KIMI_API_KEY,
+    // --- 9Router (Aruthtale) ---
+    nineRouterUrl: process.env.NINE_ROUTER_URL || 'http://localhost:20128/v1/chat/completions',
+    nineRouterKey: process.env.NINE_ROUTER_KEY || '',
+    
+    // --- Gemini (Embedding only) ---
+    geminiKey: process.env.GEMINI_KEY || '',
     
     // Thresholds
     idleThreshold: parseInt(process.env.IDLE_THRESHOLD_MS) || 300000,
@@ -35,6 +31,13 @@ export const settings = {
     spotifyClientId: process.env.SPOTIFY_CLIENT_ID,
     spotifyClientSecret: process.env.SPOTIFY_CLIENT_SECRET,
     spotifyUserId: process.env.SPOTIFY_USER_ID,
+
+    // Instagram Follow Monitor (owner-only; cookies export manual dari browser)
+    igUsername: (process.env.IG_USERNAME || '').trim(),
+    igCookiesPath: process.env.IG_COOKIES_PATH || './config/credentials/ig_cookies.txt',
+    igSessionPath: process.env.IG_SESSION_PATH || './config/credentials/ig_session.json',
+    igWatchEnabled: process.env.IG_WATCH_ENABLED !== 'false',
+    igWatchInterval: parseInt(process.env.IG_WATCH_INTERVAL_MS, 10) || 7200000,
     systemPrompt: `Identitas: Kamu adalah Arverz, asisten AI dari project inti Aruthtale yang dikembangkan oleh zennrch.
 Lingkungan: Kamu berjalan secara persisten sebagai systemd service di laptop EndeavourOS (Arch Linux) milik zennrch dengan desktop KDE Plasma.
 Database & Memori: Kamu menggunakan Firebase Firestore sebagai database cloud untuk menyimpan memori percakapan jangka panjang.

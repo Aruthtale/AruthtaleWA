@@ -24,7 +24,8 @@ const COOLDOWN_MAP = {
     'hd': 30000,
     'hdvideo': 60000,
     'webss': 20000,
-    'leads': 60000
+    'leads': 60000,
+    'igcheck': 5000
 };
 
 /**
@@ -65,6 +66,7 @@ export const routeCommand = async (sock, m, text) => {
     // 1. Alias handling
     const aliases = {
         'help': 'menu',
+        'id': 'myid',
         'ss': 'sys',
         'screenshot': 'sys',
         'vol': 'sys',
@@ -73,6 +75,14 @@ export const routeCommand = async (sock, m, text) => {
         'bright': 'sys',
         'sleep': 'sys',
         'suspend': 'sys',
+        'kill': 'sys',
+        'open': 'sys',
+        'launch': 'sys',
+        'buka': 'sys',
+        'apps': 'sys',
+        'app': 'sys',
+        'aplikasi': 'sys',
+        'running': 'sys',
         'cp': 'copy',
         'sticker': 'stiker',
         'vstiker': 'vsticker',

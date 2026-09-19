@@ -85,7 +85,7 @@ export const systemControl = {
         log.system(`Setting brightness to ${bright}%`);
         
         const strategies = [
-            `qdbus org.kde.Solid.PowerManagement /org/kde/Solid/PowerManagement/Actions/BrightnessControl setBrightness ${bright}`,
+            `max_b=$(qdbus org.kde.Solid.PowerManagement /org/kde/Solid/PowerManagement/Actions/BrightnessControl org.kde.Solid.PowerManagement.Actions.BrightnessControl.brightnessMax) && target=$((max_b * ${bright} / 100)) && qdbus org.kde.Solid.PowerManagement /org/kde/Solid/PowerManagement/Actions/BrightnessControl setBrightness $target`,
             `brightnessctl set ${bright}%`,
             `light -S ${bright}`,
             `xbacklight -set ${bright}`

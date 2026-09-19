@@ -1,0 +1,107 @@
+{
+  "organic_insights_interactions": [
+    {
+      "title": "",
+      "media_map_data": {
+        
+      },
+      "string_map_data": {
+        "Rentang Tanggal": {
+          "href": "",
+          "value": "Mar 6 - Jun 3",
+          "timestamp": 0
+        },
+        "Interaksi Konten": {
+          "href": "",
+          "value": "31",
+          "timestamp": 0
+        },
+        "Interaksi Konten Delta": {
+          "href": "",
+          "value": "-57.6% vs Dec 6 - Mar 5",
+          "timestamp": 0
+        },
+        "Interaksi Postingan": {
+          "href": "",
+          "value": "20",
+          "timestamp": 0
+        },
+        "Interaksi Postingan Delta": {
+          "href": "",
+          "value": "-63.7% vs Dec 6 - Mar 5",
+          "timestamp": 0
+        },
+        "Suka Postingan": {
+          "href": "",
+          "value": "18",
+          "timestamp": 0
+        },
+        "Komentar Postingan": {
+          "href": "",
+          "value": "2",
+          "timestamp": 0
+        },
+        "Interaksi Cerita": {
+          "href": "",
+          "value": "11",
+          "timestamp": 0
+        },
+        "Interaksi Cerita  Delta": {
+          "href": "",
+          "value": "-38.9% vs Dec 6 - Mar 5",
+          "timestamp": 0
+        },
+        "Interaksi Video": {
+          "href": "",
+          "value": "0",
+          "timestamp": 0
+        },
+        "Interaksi Video Delta": {
+          "href": "",
+          "value": "0% vs Dec 6 - Mar 5",
+          "timestamp": 0
+        },
+        "Interaksi Reels": {
+          "href": "",
+          "value": "0",
+          "timestamp": 0
+        },
+        "Interaksi Reels Delta": {
+          "href": "",
+          "value": "0% vs Dec 6 - Mar 5",
+          "timestamp": 0
+        },
+        "Interaksi Video Siaran Langsung": {
+          "href": "",
+          "value": "0",
+          "timestamp": 0
+        },
+        "Interaksi Video Siaran Langsung Delta": {
+          "href": "",
+          "value": "0% vs Dec 6 - Mar 5",
+          "timestamp": 0
+        },
+        "Akun yang berinteraksi": {
+          "href": "",
+          "value": "15",
+          "timestamp": 0
+        },
+        "Akun yang Berinteraksi dengan Delta": {
+          "href": "",
+          "value": "-40% vs Dec 6 - Mar 5",
+          "timestamp": 0
+        },
+        "Akun yang Berinteraksi Berdasarkan Jenis Ikuti": {
+          "href": "",
+          "value": "Followers: 86.7%, Non-followers: 13.2%",
+          "timestamp": 0
+        },
+        "Anda berinteraksi dengan delta% akun lainnya yang tidak mengikuti Anda dibandingkan periode sebelumnya": {
+          "href": "",
+          "value": "0% vs Dec 6 - Mar 5",
+          "timestamp": 0
+        }
+      }
+    }
+  ]
+}

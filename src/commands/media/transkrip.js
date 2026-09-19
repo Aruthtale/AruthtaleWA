@@ -1,5 +1,5 @@
 import { downloadMediaMessage } from '@whiskeysockets/baileys';
-import { askGemini } from '../../ai/gemini.js';
+import { aiProvider } from '../../ai/provider.js';
 import { log } from '../../utils/logger.js';
 import { downloaderService } from '../../workers/downloader.js';
 import fs from 'fs';
@@ -93,18 +93,18 @@ export default async (sock, m, args) => {
                            "Berikan poin-poin penting dan detail utama yang dibahas. \n\n" +
                            "Transcript: " + transcriptText;
             
-            result = await askGemini(prompt, { model: 'gemini-3.5-flash' });
+            result = await aiProvider.chat(prompt, { model: 'gemini/gemini-3.5-flash' });
         } else {
             const prompt = "Transkripsikan audio ini dengan sangat akurat. " +
                            "Gunakan Bahasa Indonesia jika audionya berbahasa Indonesia. " +
                            "Setelah transkrip, berikan ringkasan singkat dalam bentuk poin-poin jika kontennya panjang.";
 
-            result = await askGemini(prompt, {
+            result = await aiProvider.chat(prompt, {
                 audio: {
                     data: buffer.toString('base64'),
                     mimeType: mimeType.split(';')[0]
                 },
-                model: 'gemini-3.5-flash'
+                model: 'gemini/gemini-3.5-flash'
             });
         }
 

@@ -14,54 +14,47 @@ import { Boom } from '@hapi/boom';
 import qrcode from 'qrcode-terminal';
 import pino from 'pino';
 import path from 'path';
-import crypto from 'crypto';
 import { log } from '../utils/logger.js';
 import { handleMessage } from './messageHandler.js';
 
 const SESSION_PATH = path.resolve(process.cwd(), 'session_v2');
-
-// 🗳️ Lite Poll Store (Temporary memory to handle votes)
 const pollStore = new Map();
 
-/**
- * Add a poll message to the store so votes can be decrypted later
- * @param {string} remoteJid 
- * @param {string} msgId 
- * @param {object} message 
- */
 export const addToPollStore = (remoteJid, msgId, message) => {
     pollStore.set(`${remoteJid}:${msgId}`, message);
     if (pollStore.size > 100) pollStore.delete(pollStore.keys().next().value);
 };
 
 let currentSock = null;
+let reconnectAttempt = 0;
+let reconnectTimer = null;
 
-// Proxy to dynamically point to the active socket
 const sockProxy = new Proxy({}, {
     get: (target, prop) => {
-        if (!currentSock) {
-            log.warn(`[Proxy] Accessing property '${prop}' but currentSock is null.`);
-            return undefined;
-        }
+        if (!currentSock) return undefined;
         if (prop === '__isProxy') return true;
         if (prop === '__raw') return currentSock;
         
         const val = Reflect.get(currentSock, prop);
-        if (typeof val === 'function') {
-            return val.bind(currentSock);
-        }
-        return val;
-    },
-    set: (target, prop, value) => {
-        if (!currentSock) {
-            log.warn(`[Proxy] Setting property '${prop}' but currentSock is null.`);
-            return false;
-        }
-        return Reflect.set(currentSock, prop, value);
+        return typeof val === 'function' ? val.bind(currentSock) : val;
     }
 });
 
 export const connectToWhatsApp = async () => {
+    // Cancel any pending reconnect timer
+    if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+    }
+
+    // Properly end old socket before creating new one
+    if (currentSock) {
+        try {
+            currentSock.end(undefined);
+        } catch (_) {}
+        currentSock = null;
+    }
+
     log.info(`Using session directory: ${SESSION_PATH}`);
     const { state, saveCreds } = await useMultiFileAuthState(SESSION_PATH);
     const { version } = await fetchLatestBaileysVersion();
@@ -71,17 +64,13 @@ export const connectToWhatsApp = async () => {
     const rawSock = makeWASocket({
         version,
         auth: state,
-        logger: pino({ level: 'silent' }),
+        logger: pino({ level: 'warn' }),
         browser: ['Aruthtale', 'Chrome', '1.0.0'],
         printQRInTerminal: false,
         connectTimeoutMs: 60000,
-        defaultQueryTimeoutMs: 0,
         keepAliveIntervalMs: 10000,
         generateHighQualityLinkPreview: true,
-        // Mandatory for Poll Decryption - using our Lite Store
-        getMessage: async (key) => {
-            return pollStore.get(`${key.remoteJid}:${key.id}`) || undefined;
-        }
+        getMessage: async (key) => pollStore.get(`${key.remoteJid}:${key.id}`) || undefined
     });
 
     currentSock = rawSock;
@@ -92,129 +81,91 @@ export const connectToWhatsApp = async () => {
         const { connection, lastDisconnect, qr } = update;
         
         if (qr) {
-            log.wa('QR Code generated. Silakan scan dengan WhatsApp Anda:');
+            log.wa('QR Code generated. Silakan scan:');
             qrcode.generate(qr, { small: true });
         }
 
         if (connection === 'close') {
-            const statusCode = (lastDisconnect.error)?.output?.statusCode || lastDisconnect.error?.output?.payload?.statusCode;
+            const statusCode = lastDisconnect?.error?.output?.statusCode;
             const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
             
-            log.error(`🔌 Koneksi terputus: ${lastDisconnect.error?.message || 'Unknown Error'} (Status: ${statusCode})`);
-            
-            log.wa(`Koneksi terputus (Code: ${statusCode}). Reconnect: ${shouldReconnect}`);
+            log.error(`🔌 Koneksi terputus (Status: ${statusCode})`);
             
             if (shouldReconnect) {
-                log.system('🔄 Mencoba menghubungkan kembali dalam 5 detik...');
-                // Clean up listeners before reconnecting to prevent memory leaks
-                if (rawSock) {
-                    rawSock.ev.removeAllListeners();
-                    if (rawSock.ws) rawSock.ws.close();
+                reconnectAttempt++;
+                // Status 440 = conflict/replaced — need longer delay
+                // Also use exponential backoff for repeated failures
+                let delay;
+                if (statusCode === 440) {
+                    delay = Math.min(30000 * reconnectAttempt, 120000); // 30s, 60s, 90s, max 120s
+                    log.system(`⚠️ Conflict detected (replaced). Reconnecting in ${delay / 1000}s (attempt ${reconnectAttempt})...`);
+                } else {
+                    delay = Math.min(5000 * reconnectAttempt, 60000); // 5s, 10s, 15s... max 60s
+                    log.system(`🔄 Reconnecting in ${delay / 1000}s (attempt ${reconnectAttempt})...`);
                 }
-                setTimeout(connectToWhatsApp, 5000);
+                reconnectTimer = setTimeout(connectToWhatsApp, delay);
             } else {
-                log.error('❌ Terputus selamanya (Logged Out). Silakan hapus session dan scan ulang.');
+                log.error('❌ Bot logged out. Hapus folder session_v2 dan scan ulang.');
             }
         } else if (connection === 'open') {
             log.success('WhatsApp berhasil terhubung!');
+            reconnectAttempt = 0; // Reset backoff on successful connection
         }
     });
 
     rawSock.ev.on('messages.upsert', async (m) => {
-        if (m.type === 'notify') {
-            for (const msg of m.messages) {
+        if (m.type !== 'notify') return;
+
+        for (const msg of m.messages) {
+            try {
                 const remoteJid = msg.key.remoteJid;
 
-                // 1. Cache Poll Creation (agar bot ingat isi tombolnya)
+                // 1. Handle Poll/List Logic
                 if (msg.message?.pollCreationMessage || msg.message?.pollCreationMessageV2 || msg.message?.pollCreationMessageV3) {
-                    pollStore.set(`${remoteJid}:${msg.key.id}`, msg.message);
-                    if (pollStore.size > 100) pollStore.delete(pollStore.keys().next().value);
+                    addToPollStore(remoteJid, msg.key.id, msg.message);
                 }
 
-                // 2. Handle Poll Update (Klik Tombol)
                 if (msg.message?.pollUpdateMessage) {
-                    log.info('📩 Terdeteksi klik tombol (Poll Update)');
-                    try {
-                        const pollCreationKey = msg.message.pollUpdateMessage.pollCreationMessageKey;
-                        const pollMsg = pollStore.get(`${remoteJid}:${pollCreationKey.id}`);
-                        
-                        if (!pollMsg) {
-                            log.warn(`⚠️ Poll asli tidak ditemukan untuk ID: ${pollCreationKey.id}`);
-                            continue;
-                        }
-
-                        const pollCreation = pollMsg.pollCreationMessage || pollMsg.pollCreationMessageV2 || pollMsg.pollCreationMessageV3;
-                        const options = pollCreation.options;
-
-                        log.info(`DEBUG POLL: Options=${JSON.stringify(options)}`);
-
-                        // Re-use Baileys official aggregator with proper context for decryption
+                    const pollCreationKey = msg.message.pollUpdateMessage.pollCreationMessageKey;
+                    const pollMsg = pollStore.get(`${remoteJid}:${pollCreationKey.id}`);
+                    
+                    if (pollMsg) {
                         const votes = getAggregateVotesInPollMessage({
                             message: pollMsg,
-                            pollUpdates: [
-                                {
-                                    key: msg.key,
-                                    update: {
-                                        pollUpdateMessage: msg.message.pollUpdateMessage
-                                    }
-                                }
-                            ],
+                            pollUpdates: [{ key: msg.key, update: { pollUpdateMessage: msg.message.pollUpdateMessage } }]
                         }, rawSock.user.id);
 
                         const selectedOption = votes.find(v => v.voters.length > 0);
                         if (selectedOption) {
-                            const voteName = selectedOption.name;
-                            log.wa(`✅ Tombol terdeteksi: ${voteName}`);
+                            const cmdMap = { 'Next': '!spotify next', 'Play/Pause': '!spotify play', 'Like': '!spotify like', 'Lyrics': '!spotify lirik' };
+                            const cmdText = Object.keys(cmdMap).find(k => selectedOption.name.includes(k)) ? cmdMap[Object.keys(cmdMap).find(k => selectedOption.name.includes(k))] : null;
                             
-                            let cmdText = '';
-                            if (voteName.includes('Next')) cmdText = '!spotify next';
-                            else if (voteName.includes('Play/Pause')) cmdText = '!spotify play';
-                            else if (voteName.includes('Like')) cmdText = '!spotify like';
-                            else if (voteName.includes('Lyrics')) cmdText = '!spotify lirik';
-
                             if (cmdText) {
-                                await handleMessage(sockProxy, { 
-                                    key: msg.key, 
-                                    message: { conversation: cmdText },
-                                    pushName: 'Poll Controller',
-                                    skipRateLimit: true
-                                });
-                                return; // 🛑 Added return to prevent double processing
+                                await handleMessage(sockProxy, { key: msg.key, message: { conversation: cmdText }, skipRateLimit: true });
+                                continue;
                             }
-                        } else {
-                            log.warn('ℹ️ Poll update diterima tapi dekripsi gagal atau tidak ada opsi.');
                         }
-                    } catch (err) {
-                        log.error('✘ [ERROR] Gagal memproses klik tombol:', err.message);
                     }
                 }
 
-                // 2b. Handle List Response (Menu Daftar)
                 const listResponse = msg.message?.listResponseMessage || msg.message?.buttonsResponseMessage;
                 if (listResponse) {
                     const selectedId = listResponse.singleSelectReply?.selectedRowId || listResponse.selectedButtonId;
                     if (selectedId) {
-                        log.wa(`✅ List response detected: ${selectedId}`);
-                        await handleMessage(sockProxy, {
-                            key: msg.key,
-                            message: { conversation: selectedId },
-                            pushName: msg.pushName || 'List Controller',
-                            skipRateLimit: true
-                        });
-                        return; // 🛑 Added return to prevent double processing
+                        await handleMessage(sockProxy, { key: msg.key, message: { conversation: selectedId }, skipRateLimit: true });
+                        continue;
                     }
                 }
 
-                // 3. Regular Command Handling
+                // 2. Regular Message Processing
                 if (!msg.key.fromMe) {
                     await handleMessage(sockProxy, msg);
                 }
+            } catch (err) {
+                log.error(`[Upsert Error] ID: ${msg.key.id} -> ${err.message}`);
             }
         }
     });
-
-    // Cleanup redundant listener
-    rawSock.ev.on('messages.update', () => {});
 
     return sockProxy;
 };

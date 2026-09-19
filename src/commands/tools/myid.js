@@ -1,6 +1,7 @@
 export default async (sock, m, args) => {
     const remoteJid = m.key.remoteJid;
-    const cleanId = remoteJid.replace('@s.whatsapp.net', '').replace('@lid', '');
+    const sender = m.key.participant || remoteJid;
+    const cleanId = sender.replace('@s.whatsapp.net', '').replace('@lid', '');
     
     const response = `🆔 *WhatsApp ID Anda:*\n\n` +
                      `\`${cleanId}\`\n\n` +

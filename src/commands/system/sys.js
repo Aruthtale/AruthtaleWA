@@ -5,6 +5,9 @@ import screenshot from './screenshot.js';
 import bright from './bright.js';
 import monitor from './monitor.js';
 import dashboard from './dashboard.js';
+import killProcess from './kill.js';
+import openCmd from './open.js';
+import appsCmd from './apps.js';
 
 export default async (sock, m, args) => {
     const subCommand = args[0]?.toLowerCase();
@@ -29,6 +32,18 @@ export default async (sock, m, args) => {
             return await monitor(sock, m, subArgs);
         case 'dashboard':
             return await dashboard(sock, m, subArgs);
+        case 'kill':
+        case 'pkill':
+            return await killProcess(sock, m, subArgs);
+        case 'open':
+        case 'launch':
+        case 'buka':
+            return await openCmd(sock, m, subArgs);
+        case 'apps':
+        case 'app':
+        case 'aplikasi':
+        case 'running':
+            return await appsCmd(sock, m, subArgs);
         default:
             const text = `🛠️ *PC CONTROL CENTER*\n\n` +
                          `• *!sys vol <n>* : Atur volume (0-100)\n` +
@@ -37,7 +52,10 @@ export default async (sock, m, args) => {
                          `• *!sys bright <n>* : Atur kecerahan\n` +
                          `• *!sys sleep* : Mode suspend\n` +
                          `• *!sys monitor* : Status hardware\n` +
-                         `• *!sys dashboard* : System dashboard`;
+                         `• *!sys dashboard* : System dashboard\n` +
+                         `• *!sys kill <app>* : Matikan proses\n` +
+                         `• *!sys open <url/app>* : Buka URL atau aplikasi\n` +
+                         `• *!sys apps* : Lihat aplikasi yang berjalan`;
             await sock.sendMessage(m.key.remoteJid, { text }, { quoted: m });
     }
 };

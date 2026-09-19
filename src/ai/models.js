@@ -1,97 +1,63 @@
 /**
- * AI Model Registry v2.0 - 3-Tier Provider Architecture
- * 
- * ┌─────────────────────────────────────────────────────┐
- * │  Tier 1 — NVIDIA NIM (Primary)                      │
- * │  GLM-5.1, DeepSeek V4, Gemma 4, MiniMax M2.7       │
- * │  ~40 req/min free prototyping                       │
- * ├─────────────────────────────────────────────────────┤
- * │  Tier 2 — Groq LPU (Fallback)                      │
- * │  GPT-OSS 120B, Llama 3.3 70B, Kimi K2              │
- * │  ~30 req/min, ~14,400 req/day                      │
- * ├─────────────────────────────────────────────────────┤
- * │  Tier 3 — Emergency Backup                         │
- * │  OpenRouter (multi-model), Google AI Studio,       │
- * │  Cerebras (Llama 3.3 70B ultra-fast)               │
- * └─────────────────────────────────────────────────────┘
- * 
- * Safety Filter: Nemotron Content Safety (Free Endpoint)
+ * AI Model Registry v3.0 — 9Router (Aruthtale)
+ *
+ * Semua model route melalui 9Router localhost:20128.
+ * 9Router yang handle round-robin / fallback internal.
+ *
+ * ArMes Combo: 26 models dari berbagai provider.
  */
 
 // ============================================================
-// PROVIDER CONSTANTS
+// ALL MODELS — 9Router model IDs
 // ============================================================
-export const PROVIDERS = {
-    NVIDIA: 'nvidia',      // Tier 1 — integrate.api.nvidia.com
-    GROQ: 'groq',          // Tier 2 — api.groq.com
-    OPENROUTER: 'openrouter', // Tier 3 — openrouter.ai
-    NATIVE: 'native',      // Tier 3 — Google AI Studio (generativelanguage.googleapis.com)
-    CEREBRAS: 'cerebras',  // Tier 3 — api.cerebras.ai
-    KIMI: 'kimi',          // Legacy — Moonshot AI (api.moonshot.ai)
+export const MODELS = {
+    // --- Core Chat & General ---
+    OWL_ALPHA:           'openrouter/openrouter/owl-alpha',
+    NEX_N2_PRO:          'openrouter/nex-agi/nex-n2-pro:free',
+    QD_DMODEL:           'qd/dmodel',
+    QD_QMODEL:           'qd/qmodel_latest',
+    
+    // --- Coding ---
+    QWEN3_CODER:         'openrouter/qwen/qwen3-coder:free',
+    
+    // --- Gemini Family ---
+    GEMINI_3_FLASH:      'gc/gemini-3-flash-preview',
+    GEMINI_3_5_FLASH:    'gemini/gemini-3.5-flash',
+    
+    // --- Groq Family ---
+    LLAMA_4_MAVERICK:    'groq/meta-llama/llama-4-maverick-17b-128e-instruct',
+    LLAMA_3_3_70B:       'groq/llama-3.3-70b-versatile',
+    
+    // --- OpenRouter Free Tier ---
+    GEMMA_4_26B:         'openrouter/google/gemma-4-26b-a4b-it:free',
+    GEMMA_4_31B:         'openrouter/google/gemma-4-31b-it:free',
+    GPT_OSS_120B:        'openrouter/openai/gpt-oss-120b:free',
+    GPT_OSS_20B:         'openrouter/openai/gpt-oss-20b:free',
+    QWEN3_NEXT_80B:      'openrouter/qwen/qwen3-next-80b-a3b-instruct:free',
+    
+    // --- NVIDIA Nemotron Family ---
+    NEMOTRON_ULTRA_550B: 'openrouter/nvidia/nemotron-3-ultra-550b-a55b:free',
+    NEMOTRON_SUPER_120B: 'openrouter/nvidia/nemotron-3-super-120b-a12b:free',
+    NEMOTRON_NANO_OMNI:  'openrouter/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
+    NEMOTRON_NANO_30B:   'openrouter/nvidia/nemotron-3-nano-30b-a3b:free',
+    NEMOTRON_NANO_VL:    'openrouter/nvidia/nemotron-nano-12b-v2-vl:free',
+    NEMOTRON_SAFETY:     'openrouter/nvidia/nemotron-3.5-content-safety:free',
+    
+    // --- Audio/Music ---
+    LYRIA_3_PRO:         'openrouter/google/lyria-3-pro-preview',
+    LYRIA_3_CLIP:        'openrouter/google/lyria-3-clip-preview',
+    
+    // --- Poolside ---
+    LAGUNA_XS:           'openrouter/poolside/laguna-xs.2:free',
+    LAGUNA_M:            'openrouter/poolside/laguna-m.1:free',
+    
+    // --- Auto Route ---
+    OPENROUTER_FREE:     'openrouter/openrouter/free',
 };
 
 // ============================================================
-// MODEL CATALOG - Organized by Provider & Category
-// ============================================================
-
-// --- Tier 1: NVIDIA NIM Models ---
-export const NVIDIA_MODELS = {
-    // 🧠 Coding & Agentic AI
-    GLM_5_1:            'z-ai/glm-5.1',
-    DEEPSEEK_V4_FLASH:  'deepseek-ai/deepseek-v4-flash',
-    DEEPSEEK_V4_PRO:    'deepseek-ai/deepseek-v4-pro',
-
-    // ⚡ Fast Boot (pre-warmed, respond cepat)
-    LLAMA_3_3_70B_NV:   'meta/llama-3.3-70b-instruct',
-    NEMOTRON_SUPER_49B: 'nvidia/llama-3.3-nemotron-super-49b-v1.5',
-    GPT_OSS_120B_NV:    'openai/gpt-oss-120b',
-
-    // 🧠 General Reasoning & Chat
-    GEMMA_4_31B:        'google/gemma-4-31b-it',
-    MINIMAX_M2_7:       'minimaxai/minimax-m2.7',
-    MISTRAL_MEDIUM_3_5: 'mistralai/mistral-medium-3-5-128b',
-
-    // 🤖 Multimodal (Text + Image + Video)
-    KIMI_K2_6:          'moonshotai/kimi-k2.6',
-    MISTRAL_SMALL_4:    'mistralai/mistral-small-4-119b-2603',
-
-    // 📄 OCR & Document Intelligence
-    NEMOTRON_OCR:       'nvidia/nemotron-parse',
-
-    // 🔒 Safety & Content Moderation
-    NEMOTRON_SAFETY:    'nvidia/nemotron-3-content-safety',
-
-    // 🧪 Agentic Reasoning
-    NEMOTRON_SUPER_120B: 'nvidia/nemotron-3-super-120b-a12b',
-};
-
-// --- Tier 2: Groq LPU Models ---
-export const GROQ_MODELS = {
-    GPT_OSS_120B:       'openai/gpt-oss-120b',
-    LLAMA_3_3_70B:      'llama-3.3-70b-versatile',
-    KIMI_K2:            'moonshotai/kimi-k2-instruct-0905',
-};
-
-// --- Tier 3: Emergency Models ---
-export const EMERGENCY_MODELS = {
-    // OpenRouter
-    OR_GLM_FREE:        'z-ai/glm-4.5-air:free',
-    OR_MINIMAX_FREE:    'minimax/minimax-m2.5:free',
-    OR_NEMOTRON_FREE:   'nvidia/nemotron-3-super-120b-a12b:free',
-    OR_HERMES_FREE:     'nousresearch/hermes-3-llama-3.1-405b:free',
-    OR_LIQUID_FREE:     'liquid/lfm-2.5-1.2b-instruct:free',
-
-    // Google AI Studio (Native)
-    GEMINI_3_0_FLASH:   'gemini-3-flash-preview',
-    GEMINI_3_5_FLASH:   'gemini-3.5-flash',
-
-    // Cerebras
-    CEREBRAS_LLAMA_8B:  'llama3.1-8b',
-};
-
-// ============================================================
-// TASK-BASED MODEL ROUTING
-// Each task has a chain: Tier 1 → Tier 2 → Tier 3
+// TASK-BASED MODEL CHAINS
+// Urutan = prioritas. 9Router akan coba satu per satu sampai dapat response.
 // ============================================================
 export const AI_MODELS = {
 
@@ -99,19 +65,25 @@ export const AI_MODELS = {
     CODE: {
         name: 'Coding & Agentic AI',
         chain: [
-            // Tier 1 — NVIDIA NIM (fast boot first, then specialist)
-            { id: NVIDIA_MODELS.GPT_OSS_120B_NV, provider: PROVIDERS.NVIDIA, tier: 1 },
-            { id: NVIDIA_MODELS.NEMOTRON_SUPER_49B, provider: PROVIDERS.NVIDIA, tier: 1 },
-            { id: NVIDIA_MODELS.GLM_5_1, provider: PROVIDERS.NVIDIA, tier: 1 },
-            { id: NVIDIA_MODELS.DEEPSEEK_V4_FLASH, provider: PROVIDERS.NVIDIA, tier: 1 },
-            // Tier 2 — Groq LPU
-            { id: GROQ_MODELS.GPT_OSS_120B, provider: PROVIDERS.GROQ, tier: 2 },
-            { id: GROQ_MODELS.KIMI_K2, provider: PROVIDERS.GROQ, tier: 2 },
-            // Tier 3 — Emergency
-            { id: EMERGENCY_MODELS.OR_GLM_FREE, provider: PROVIDERS.OPENROUTER, tier: 3 },
-            { id: EMERGENCY_MODELS.GEMINI_3_5_FLASH, provider: PROVIDERS.NATIVE, tier: 3 },
-            { id: EMERGENCY_MODELS.GEMINI_3_0_FLASH, provider: PROVIDERS.NATIVE, tier: 3 },
-            { id: EMERGENCY_MODELS.CEREBRAS_LLAMA_8B, provider: PROVIDERS.CEREBRAS, tier: 3 },
+            { id: MODELS.QWEN3_CODER },
+            { id: MODELS.GPT_OSS_120B },
+            { id: MODELS.LLAMA_4_MAVERICK },
+            { id: MODELS.GEMINI_3_5_FLASH },
+            { id: MODELS.GPT_OSS_20B },
+            { id: MODELS.OWL_ALPHA },
+        ]
+    },
+
+    // === 💬 Light / Casual Chat (FREE — hemat token) ===
+    LIGHT: {
+        name: 'Casual Chat & Quick Questions',
+        chain: [
+            { id: MODELS.NEMOTRON_NANO_30B },
+            { id: MODELS.GEMMA_4_26B },
+            { id: MODELS.NEMOTRON_NANO_OMNI },
+            { id: MODELS.GPT_OSS_20B },
+            { id: MODELS.LLAMA_3_3_70B },       // paid fallback
+            { id: MODELS.GEMINI_3_5_FLASH },     // paid fallback
         ]
     },
 
@@ -119,19 +91,15 @@ export const AI_MODELS = {
     GENERAL: {
         name: 'General Reasoning & Chat',
         chain: [
-            // Tier 1 — NVIDIA NIM (fast boot first)
-            { id: NVIDIA_MODELS.LLAMA_3_3_70B_NV, provider: PROVIDERS.NVIDIA, tier: 1 },
-            { id: NVIDIA_MODELS.NEMOTRON_SUPER_49B, provider: PROVIDERS.NVIDIA, tier: 1 },
-            { id: NVIDIA_MODELS.GEMMA_4_31B, provider: PROVIDERS.NVIDIA, tier: 1 },
-            { id: NVIDIA_MODELS.MINIMAX_M2_7, provider: PROVIDERS.NVIDIA, tier: 1 },
-            // Tier 2 — Groq LPU
-            { id: GROQ_MODELS.LLAMA_3_3_70B, provider: PROVIDERS.GROQ, tier: 2 },
-            { id: GROQ_MODELS.GPT_OSS_120B, provider: PROVIDERS.GROQ, tier: 2 },
-            // Tier 3 — Emergency
-            { id: EMERGENCY_MODELS.OR_MINIMAX_FREE, provider: PROVIDERS.OPENROUTER, tier: 3 },
-            { id: EMERGENCY_MODELS.GEMINI_3_5_FLASH, provider: PROVIDERS.NATIVE, tier: 3 },
-            { id: EMERGENCY_MODELS.GEMINI_3_0_FLASH, provider: PROVIDERS.NATIVE, tier: 3 },
-            { id: EMERGENCY_MODELS.CEREBRAS_LLAMA_8B, provider: PROVIDERS.CEREBRAS, tier: 3 },
+            { id: MODELS.NEMOTRON_SUPER_120B },   // free, strong reasoning
+            { id: MODELS.GPT_OSS_120B },           // free
+            { id: MODELS.QWEN3_NEXT_80B },         // free
+            { id: MODELS.GEMMA_4_31B },            // free
+            { id: MODELS.OWL_ALPHA },              // free
+            { id: MODELS.NEX_N2_PRO },             // free
+            { id: MODELS.GEMINI_3_5_FLASH },       // paid fallback
+            { id: MODELS.LLAMA_3_3_70B },          // paid fallback
+            { id: MODELS.OPENROUTER_FREE },        // last resort
         ]
     },
 
@@ -139,15 +107,12 @@ export const AI_MODELS = {
     VISION: {
         name: 'Multimodal Vision',
         chain: [
-            // Tier 1 — NVIDIA NIM (multimodal-capable)
-            { id: NVIDIA_MODELS.KIMI_K2_6, provider: PROVIDERS.NVIDIA, tier: 1 },
-            { id: NVIDIA_MODELS.MISTRAL_SMALL_4, provider: PROVIDERS.NVIDIA, tier: 1 },
-            { id: NVIDIA_MODELS.GEMMA_4_31B, provider: PROVIDERS.NVIDIA, tier: 1 },
-            // Tier 2 — Groq LPU
-            { id: GROQ_MODELS.LLAMA_3_3_70B, provider: PROVIDERS.GROQ, tier: 2 },
-            // Tier 3 — Emergency (Gemini native is best for vision)
-            { id: EMERGENCY_MODELS.GEMINI_3_5_FLASH, provider: PROVIDERS.NATIVE, tier: 3 },
-            { id: EMERGENCY_MODELS.GEMINI_3_0_FLASH, provider: PROVIDERS.NATIVE, tier: 3 },
+            { id: MODELS.NEMOTRON_NANO_VL },       // free, vision-native
+            { id: MODELS.GEMMA_4_31B },            // free
+            { id: MODELS.GEMMA_4_26B },            // free
+            { id: MODELS.GEMINI_3_5_FLASH },       // paid fallback
+            { id: MODELS.GEMINI_3_FLASH },         // paid fallback
+            { id: MODELS.LLAMA_4_MAVERICK },       // paid fallback
         ]
     },
 
@@ -155,16 +120,12 @@ export const AI_MODELS = {
     DEBUG: {
         name: 'Deep Thinking Debug',
         chain: [
-            // Tier 1 — NVIDIA NIM
-            { id: NVIDIA_MODELS.DEEPSEEK_V4_PRO, provider: PROVIDERS.NVIDIA, tier: 1 },
-            { id: NVIDIA_MODELS.GLM_5_1, provider: PROVIDERS.NVIDIA, tier: 1 },
-            { id: NVIDIA_MODELS.NEMOTRON_SUPER_120B, provider: PROVIDERS.NVIDIA, tier: 1 },
-            // Tier 2 — Groq LPU
-            { id: GROQ_MODELS.GPT_OSS_120B, provider: PROVIDERS.GROQ, tier: 2 },
-            { id: GROQ_MODELS.KIMI_K2, provider: PROVIDERS.GROQ, tier: 2 },
-            // Tier 3 — Emergency
-            { id: EMERGENCY_MODELS.OR_NEMOTRON_FREE, provider: PROVIDERS.OPENROUTER, tier: 3 },
-            { id: EMERGENCY_MODELS.CEREBRAS_LLAMA_8B, provider: PROVIDERS.CEREBRAS, tier: 3 },
+            { id: MODELS.GPT_OSS_120B },
+            { id: MODELS.LLAMA_4_MAVERICK },
+            { id: MODELS.NEMOTRON_SUPER_120B },
+            { id: MODELS.GEMINI_3_5_FLASH },
+            { id: MODELS.NEMOTRON_ULTRA_550B },
+            { id: MODELS.OWL_ALPHA },
         ]
     },
 
@@ -172,15 +133,13 @@ export const AI_MODELS = {
     FRONTEND: {
         name: 'Frontend & UI/UX',
         chain: [
-            // Tier 1 — NVIDIA NIM
-            { id: NVIDIA_MODELS.GEMMA_4_31B, provider: PROVIDERS.NVIDIA, tier: 1 },
-            { id: NVIDIA_MODELS.GLM_5_1, provider: PROVIDERS.NVIDIA, tier: 1 },
-            { id: NVIDIA_MODELS.MINIMAX_M2_7, provider: PROVIDERS.NVIDIA, tier: 1 },
-            // Tier 2 — Groq LPU
-            { id: GROQ_MODELS.LLAMA_3_3_70B, provider: PROVIDERS.GROQ, tier: 2 },
-            // Tier 3 — Emergency
-            { id: EMERGENCY_MODELS.GEMINI_3_5_FLASH, provider: PROVIDERS.NATIVE, tier: 3 },
-            { id: EMERGENCY_MODELS.OR_MINIMAX_FREE, provider: PROVIDERS.OPENROUTER, tier: 3 },
+            { id: MODELS.GEMMA_4_31B },
+            { id: MODELS.QWEN3_CODER },
+            { id: MODELS.GEMINI_3_5_FLASH },
+            { id: MODELS.LLAMA_4_MAVERICK },
+            { id: MODELS.LLAMA_3_3_70B },
+            { id: MODELS.GPT_OSS_120B },
+            { id: MODELS.OWL_ALPHA },
         ]
     },
 
@@ -188,16 +147,12 @@ export const AI_MODELS = {
     BACKEND: {
         name: 'Backend & Architecture',
         chain: [
-            // Tier 1 — NVIDIA NIM
-            { id: NVIDIA_MODELS.DEEPSEEK_V4_FLASH, provider: PROVIDERS.NVIDIA, tier: 1 },
-            { id: NVIDIA_MODELS.GLM_5_1, provider: PROVIDERS.NVIDIA, tier: 1 },
-            { id: NVIDIA_MODELS.MISTRAL_MEDIUM_3_5, provider: PROVIDERS.NVIDIA, tier: 1 },
-            // Tier 2 — Groq LPU
-            { id: GROQ_MODELS.KIMI_K2, provider: PROVIDERS.GROQ, tier: 2 },
-            { id: GROQ_MODELS.GPT_OSS_120B, provider: PROVIDERS.GROQ, tier: 2 },
-            // Tier 3 — Emergency
-            { id: EMERGENCY_MODELS.OR_HERMES_FREE, provider: PROVIDERS.OPENROUTER, tier: 3 },
-            { id: EMERGENCY_MODELS.CEREBRAS_LLAMA_8B, provider: PROVIDERS.CEREBRAS, tier: 3 },
+            { id: MODELS.GPT_OSS_120B },
+            { id: MODELS.QWEN3_CODER },
+            { id: MODELS.GEMINI_3_5_FLASH },
+            { id: MODELS.LLAMA_4_MAVERICK },
+            { id: MODELS.NEMOTRON_SUPER_120B },
+            { id: MODELS.OWL_ALPHA },
         ]
     },
 
@@ -205,30 +160,26 @@ export const AI_MODELS = {
     TECH: {
         name: 'Linux & Tech Support',
         chain: [
-            // Tier 1 — NVIDIA NIM
-            { id: NVIDIA_MODELS.NEMOTRON_SUPER_120B, provider: PROVIDERS.NVIDIA, tier: 1 },
-            { id: NVIDIA_MODELS.GEMMA_4_31B, provider: PROVIDERS.NVIDIA, tier: 1 },
-            { id: NVIDIA_MODELS.DEEPSEEK_V4_FLASH, provider: PROVIDERS.NVIDIA, tier: 1 },
-            // Tier 2 — Groq LPU
-            { id: GROQ_MODELS.LLAMA_3_3_70B, provider: PROVIDERS.GROQ, tier: 2 },
-            // Tier 3 — Emergency
-            { id: EMERGENCY_MODELS.GEMINI_3_5_FLASH, provider: PROVIDERS.NATIVE, tier: 3 },
-            { id: EMERGENCY_MODELS.GEMINI_3_0_FLASH, provider: PROVIDERS.NATIVE, tier: 3 },
-            { id: EMERGENCY_MODELS.CEREBRAS_LLAMA_8B, provider: PROVIDERS.CEREBRAS, tier: 3 },
+            { id: MODELS.NEMOTRON_NANO_OMNI },     // free, good for tech
+            { id: MODELS.GPT_OSS_120B },           // free
+            { id: MODELS.GEMMA_4_31B },            // free
+            { id: MODELS.LLAMA_4_MAVERICK },       // free
+            { id: MODELS.GEMINI_3_5_FLASH },       // paid fallback
+            { id: MODELS.LLAMA_3_3_70B },          // paid fallback
+            { id: MODELS.OWL_ALPHA },              // last resort
         ]
     },
 
-    // === 🤖 System Automation (Owner-only, tools-enabled) ===
+    // === 🤖 System Automation (Owner-only) ===
     AUTOMATION: {
         name: 'System Automation',
         chain: [
-            // Automation always uses Gemini Native for tool calling first
-            { id: EMERGENCY_MODELS.GEMINI_3_5_FLASH, provider: PROVIDERS.NATIVE, tier: 0 },
-            { id: EMERGENCY_MODELS.GEMINI_3_0_FLASH, provider: PROVIDERS.NATIVE, tier: 0 },
-            // Tier 1 — NVIDIA NIM (text-only fallback)
-            { id: NVIDIA_MODELS.GLM_5_1, provider: PROVIDERS.NVIDIA, tier: 1 },
-            // Tier 2 — Groq
-            { id: GROQ_MODELS.GPT_OSS_120B, provider: PROVIDERS.GROQ, tier: 2 },
+            { id: MODELS.NEMOTRON_NANO_OMNI },     // free, fast for commands
+            { id: MODELS.GPT_OSS_120B },           // free
+            { id: MODELS.LLAMA_4_MAVERICK },       // free
+            { id: MODELS.GEMINI_3_5_FLASH },       // paid fallback
+            { id: MODELS.GEMINI_3_FLASH },         // paid fallback
+            { id: MODELS.OWL_ALPHA },              // last resort
         ]
     },
 
@@ -236,14 +187,12 @@ export const AI_MODELS = {
     PROJECT: {
         name: 'Project Context',
         chain: [
-            // Project queries need tools → Gemini native first
-            { id: EMERGENCY_MODELS.GEMINI_3_5_FLASH, provider: PROVIDERS.NATIVE, tier: 0 },
-            { id: EMERGENCY_MODELS.GEMINI_3_0_FLASH, provider: PROVIDERS.NATIVE, tier: 0 },
-            // Tier 1 — NVIDIA NIM
-            { id: NVIDIA_MODELS.DEEPSEEK_V4_FLASH, provider: PROVIDERS.NVIDIA, tier: 1 },
-            { id: NVIDIA_MODELS.GLM_5_1, provider: PROVIDERS.NVIDIA, tier: 1 },
-            // Tier 2 — Groq
-            { id: GROQ_MODELS.KIMI_K2, provider: PROVIDERS.GROQ, tier: 2 },
+            { id: MODELS.GEMINI_3_5_FLASH },
+            { id: MODELS.GEMINI_3_FLASH },
+            { id: MODELS.GPT_OSS_120B },
+            { id: MODELS.QWEN3_CODER },
+            { id: MODELS.LLAMA_3_3_70B },
+            { id: MODELS.OWL_ALPHA },
         ]
     },
 
@@ -251,15 +200,12 @@ export const AI_MODELS = {
     CSS: {
         name: 'CSS & Boilerplate',
         chain: [
-            // Tier 1 — NVIDIA NIM
-            { id: NVIDIA_MODELS.GEMMA_4_31B, provider: PROVIDERS.NVIDIA, tier: 1 },
-            { id: NVIDIA_MODELS.GLM_5_1, provider: PROVIDERS.NVIDIA, tier: 1 },
-            // Tier 2 — Groq
-            { id: GROQ_MODELS.LLAMA_3_3_70B, provider: PROVIDERS.GROQ, tier: 2 },
-            // Tier 3 — Emergency
-            { id: EMERGENCY_MODELS.OR_MINIMAX_FREE, provider: PROVIDERS.OPENROUTER, tier: 3 },
-            { id: EMERGENCY_MODELS.GEMINI_3_5_FLASH, provider: PROVIDERS.NATIVE, tier: 3 },
-            { id: EMERGENCY_MODELS.GEMINI_3_0_FLASH, provider: PROVIDERS.NATIVE, tier: 3 },
+            { id: MODELS.GEMMA_4_31B },
+            { id: MODELS.GEMINI_3_5_FLASH },
+            { id: MODELS.QWEN3_CODER },
+            { id: MODELS.LLAMA_3_3_70B },
+            { id: MODELS.GPT_OSS_20B },
+            { id: MODELS.OWL_ALPHA },
         ]
     },
 
@@ -267,12 +213,10 @@ export const AI_MODELS = {
     OCR: {
         name: 'OCR & Document Intelligence',
         chain: [
-            // Tier 1 — NVIDIA Nemotron OCR is specialized
-            { id: NVIDIA_MODELS.NEMOTRON_OCR, provider: PROVIDERS.NVIDIA, tier: 1 },
-            { id: NVIDIA_MODELS.KIMI_K2_6, provider: PROVIDERS.NVIDIA, tier: 1 },
-            // Fallback to Gemini native for vision
-            { id: EMERGENCY_MODELS.GEMINI_3_5_FLASH, provider: PROVIDERS.NATIVE, tier: 3 },
-            { id: EMERGENCY_MODELS.GEMINI_3_0_FLASH, provider: PROVIDERS.NATIVE, tier: 3 },
+            { id: MODELS.GEMINI_3_5_FLASH },
+            { id: MODELS.GEMINI_3_FLASH },
+            { id: MODELS.NEMOTRON_NANO_VL },
+            { id: MODELS.LLAMA_4_MAVERICK },
         ]
     },
 };
@@ -286,19 +230,11 @@ export const COMMAND_TASK_MAP = {
     'explain': 'BACKEND',
     'summary': 'GENERAL',
     'search': 'GENERAL',
-    'ask': 'GENERAL',
+    'ask': 'LIGHT',
+    'ai': 'LIGHT',
+    'tanya': 'LIGHT',
     'ocr': 'OCR',
     'css': 'CSS',
     'tech': 'TECH',
     'project': 'PROJECT',
-};
-
-// ============================================================
-// TIER LABELS (for logging)
-// ============================================================
-export const TIER_LABELS = {
-    0: '⚡ NATIVE',
-    1: '🟢 NVIDIA NIM',
-    2: '🟡 GROQ LPU',
-    3: '🔴 EMERGENCY',
 };

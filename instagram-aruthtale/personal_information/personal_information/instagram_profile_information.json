@@ -1,0 +1,71 @@
+{
+  "media": [
+    
+  ],
+  "label_values": [
+    {
+      "label": "Sinkronisasi Kontak",
+      "value": "Salah"
+    },
+    {
+      "label": "Kode Negara Pertama",
+      "value": ""
+    },
+    {
+      "label": "Login Terakhir",
+      "timestamp_value": 1780566307
+    },
+    {
+      "label": "Logout terakhir",
+      "timestamp_value": 1752439213
+    },
+    {
+      "label": "Waktunya Dongeng Pertama",
+      "timestamp_value": 1734673108
+    },
+    {
+      "label": "Telah Membagikan Video Siaran Langsung",
+      "value": "Benar"
+    },
+    {
+      "label": "Terakhir kali alamat email diubah",
+      "timestamp_value": 0
+    },
+    {
+      "label": "Metode modifikasi email"
+    },
+    {
+      "label": "Email terbaru yang dikirimkan selama proses konfirmasi email",
+      "value": ""
+    },
+    {
+      "label": "Waktu Cerita Terakhir",
+      "timestamp_value": 1774909034
+    },
+    {
+      "label": "Terakhir kali Anda menghapus lencana notifikasi dengan mengklik profil Anda (fitur yang dihentikan)",
+      "timestamp_value": 0
+    },
+    {
+      "label": "Terakhir kali Anda menghapus lencana notifikasi dengan mengklik bagian Facebook di profil Anda (fitur yang dihentikan)",
+      "timestamp_value": 0
+    },
+    {
+      "label": "Waktu Cerita Teman Dekat Pertama",
+      "timestamp_value": 0
+    },
+    {
+      "label": "Terakhir kali email dikirim setelah Anda login",
+      "timestamp_value": 0
+    },
+    {
+      "label": "Apakah Anda memiliki Reels yang diarsipkan?",
+      "value": "Benar"
+    },
+    {
+      "label": "Terakhir kali kami mengirim SMS yang berisi bantuan untuk login",
+      "timestamp_value": 0
+    }
+  ],
+  "fbid": "17848882428366038"
+}

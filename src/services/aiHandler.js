@@ -8,6 +8,8 @@ import { settings } from '../config/settings.js';
 import fs from 'fs';
 import path from 'path';
 
+import { productivityService } from './productivityService.js';
+
 // Read context files
 const informationContext = fs.readFileSync(path.resolve(process.cwd(), 'docs/information.md'), 'utf8');
 const cctvContext = fs.readFileSync(path.resolve(process.cwd(), 'docs/lokasicctv.md'), 'utf8');
@@ -93,6 +95,11 @@ ${cctvContext}
             aiCache.set(messageText, remoteJid, result);
             await memoryService.save(remoteJid, 'user', messageText);
             await memoryService.save(remoteJid, 'assistant', result.text);
+
+            // 🚀 INTERCEPTOR: Sync productivity tasks to Firebase for Flutter Bento Box
+            if (isOwner) {
+                productivityService.interceptAIResponse(remoteJid, messageText, result.text).catch(e => log.error('Productivity Intercept Error:', e));
+            }
             
             return { text: result.text };
         })();

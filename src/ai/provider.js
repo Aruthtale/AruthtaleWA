@@ -1,10 +1,9 @@
 import { aiRouter } from './router.js';
-import { askGemini } from './gemini.js';
 import { log } from '../utils/logger.js';
 
 export const aiProvider = {
     /**
-     * Main entry point - routes to the best specialist model
+     * Main entry point - routes to the best model via 9Router
      * @param {string} prompt
      * @param {object} options - { task, history, systemInstruction, image, audio }
      * @returns {object} { text, usage, model }
@@ -14,14 +13,13 @@ export const aiProvider = {
     },
 
     /**
-     * Direct Gemini access with function calling (for system commands)
-     * Use this when fsTools/function calling is explicitly needed
+     * Direct 9Router access (for system commands / tool calling)
      */
     chatWithTools: async (prompt, options = {}) => {
         try {
-            return await askGemini(prompt, options);
+            return await aiRouter.route(prompt, { ...options, task: 'AUTOMATION' });
         } catch (error) {
-            log.error('Gemini with tools failed:', error.message);
+            log.error('9Router with tools failed:', error.message);
             throw error;
         }
     }

@@ -1,0 +1,25 @@
+{
+  "media": [
+    
+  ],
+  "label_values": [
+    {
+      "label": "Lokasi",
+      "dict": [
+        {
+          "label": "Negara",
+          "value": "Indonesia"
+        },
+        {
+          "label": "Wilayah",
+          "value": "West Java"
+        },
+        {
+          "label": "Kota",
+          "value": "Cianjur Regency"
+        }
+      ]
+    }
+  ],
+  "fbid": "70982414037"
+}

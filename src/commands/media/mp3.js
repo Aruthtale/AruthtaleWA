@@ -31,7 +31,7 @@ export default async (sock, m, args) => {
         for (const file of files) {
             await sock.sendMessage(remoteJid, { 
                 audio: { url: file.filePath },
-                mimetype: 'audio/mp4',
+                mimetype: 'audio/mpeg',
                 fileName: `${file.title}.mp3`
             }, { quoted: m });
         }

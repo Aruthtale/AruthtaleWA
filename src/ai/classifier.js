@@ -5,6 +5,16 @@ import { log } from '../utils/logger.js';
  * Determines which specialist model should handle the message
  */
 const INTENT_KEYWORDS = {
+    LIGHT: [
+        'halo', 'hai', 'hey', 'hi', 'hello', 'pagi', 'siang', 'sore', 'malam',
+        'apa kabar', 'gimana kabar', 'curhat', 'ngobrol',
+        'ceritain', 'ceritakan', 'pendapatmu', 'menurutmu',
+        'makasih', 'thanks', 'thank you', 'terima kasih',
+        'selamat', 'happy', 'selamat pagi', 'good morning',
+        'siapa kamu', 'kamu siapa', 'nama kamu', 'kamu apa',
+        'bisa apa', 'kemampuan', 'fitur', 'bantu apa',
+        'random', 'joke', 'lucu', 'jokes', 'tebak'
+    ],
     FRONTEND: [
         'css', 'html', 'react', 'vue', 'angular', 'svelte', 'tailwind',
         'component', 'layout', 'responsive', 'ui', 'ux', 'design',
@@ -62,7 +72,7 @@ const INTENT_KEYWORDS = {
 /**
  * Classify message intent using keyword scoring
  * @param {string} message - The user's message
- * @returns {string} Task category: FRONTEND, CODE, BACKEND, DEBUG, TECH, or GENERAL
+ * @returns {string} Task category: LIGHT, FRONTEND, CODE, BACKEND, DEBUG, TECH, or GENERAL
  */
 export const classifyIntent = (message) => {
     const lower = message.toLowerCase();

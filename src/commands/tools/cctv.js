@@ -1,22 +1,21 @@
 import { cctvService } from '../../services/cctvService.js';
+import { cctvAgent } from '../../ai/cctvAgent.js';
 import { log } from '../../utils/logger.js';
 import fs from 'fs';
 
 export const help = `📹 *Bantuan !cctv (Owner Only)*
 
-Pantau kondisi lalu lintas Indonesia secara real-time.
+Pantau kondisi lalu lintas Indonesia secara real-time via AI Web Scraping.
 
 *Cara Penggunaan:*
-1. \`!cctv list\` - Lihat daftar kota tersedia.
-2. \`!cctv <kota>\` - Lihat daftar lokasi di kota tersebut.
-3. \`!cctv <kota> <lokasi>\` - Ambil foto CCTV di lokasi tersebut.
-4. \`!cctv cari <keyword>\` - Cari kamera di seluruh Indonesia.
+1. \`!cctv <kota>\` - Meminta AI mencari lokasi/jalan mana saja di kota tersebut yang memiliki CCTV/ATCS publik.
+2. \`!cctv <kota> <lokasi>\` - Meminta AI mengekstrak langsung siaran CCTV untuk lokasi tersebut.
 
 *Contoh:*
-- \`!cctv bandung pasteur\`
-- \`!cctv malang borobudur\`
+- \`!cctv surabaya\` (Mencari list lokasi CCTV di Surabaya)
+- \`!cctv surabaya ketintang\` (Melihat CCTV di Ketintang, Surabaya)
 
-_Data berasal dari CCTV publik resmi (Dishub/ATCS)._`;
+_Catatan: Karena mengandalkan AI & Web Scraping secara live, proses ini memakan waktu 10-15 detik._`;
 
 export default async (sock, m, args) => {
     const remoteJid = m.key.remoteJid;
@@ -29,73 +28,87 @@ export default async (sock, m, args) => {
         }, { quoted: m });
     }
 
-    const subCommand = args[0]?.toLowerCase();
-    const sources = cctvService.getSources();
+    if (args.length === 0 || args[0].toLowerCase() === 'list' || args[0].toLowerCase() === 'cari') {
+        return await sock.sendMessage(remoteJid, { text: help }, { quoted: m });
+    }
 
     try {
-        // 1. !cctv list
-        if (subCommand === 'list') {
-            const cities = [...new Set(sources.map(s => s.kota))];
-            let msg = '🏙️ *Daftar Kota Tersedia:* \n\n';
-            cities.forEach((c, i) => msg += `${i + 1}. ${c}\n`);
-            msg += '\n_Ketik `!cctv <kota>` untuk melihat lokasi._';
-            return await sock.sendMessage(remoteJid, { text: msg }, { quoted: m });
-        }
+        const kota = args[0].toLowerCase();
 
-        // 2. !cctv cari <keyword>
-        if (subCommand === 'cari' || subCommand === 'search') {
-            const query = args.slice(1).join(' ').toLowerCase();
-            if (!query) return await sock.sendMessage(remoteJid, { text: '❌ Masukkan kata kunci pencarian!' }, { quoted: m });
-
-            const matches = sources.filter(s => 
-                s.kota.toLowerCase().includes(query) || 
-                s.lokasi.toLowerCase().includes(query)
-            );
-
-            if (matches.length === 0) return await sock.sendMessage(remoteJid, { text: `❌ Kamera dengan kata kunci "${query}" tidak ditemukan.` }, { quoted: m });
-
-            let msg = `🔍 *Hasil Pencarian: "${query}"* \n\n`;
-            matches.forEach((s, i) => msg += `${i + 1}. [${s.kota}] ${s.lokasi}\n`);
-            msg += '\n_Gunakan `!cctv <kota> <lokasi>` untuk melihat._';
-            return await sock.sendMessage(remoteJid, { text: msg }, { quoted: m });
-        }
-
-        // 3. Handle City or Direct Location
-        if (args.length > 0) {
-            const cityQuery = args[0].toLowerCase();
-            const citySources = sources.filter(s => s.kota.toLowerCase() === cityQuery);
-
-            if (citySources.length > 0) {
-                // If only city name is provided, show locations in that city
-                if (args.length === 1) {
-                    let msg = `📍 *Daftar CCTV: ${citySources[0].kota}* \n\n`;
-                    citySources.forEach((s, i) => msg += `${i + 1}. ${s.lokasi}\n`);
-                    msg += '\n_Gunakan `!cctv <kota> <lokasi>` untuk melihat._';
-                    return await sock.sendMessage(remoteJid, { text: msg }, { quoted: m });
-                }
-
-                // If city and location part are provided
-                const locationQuery = args.slice(1).join(' ').toLowerCase();
-                const target = citySources.find(s => s.lokasi.toLowerCase().includes(locationQuery));
-
-                if (!target) return await sock.sendMessage(remoteJid, { text: `❌ Lokasi "${locationQuery}" di kota ${citySources[0].kota} tidak ditemukan.` }, { quoted: m });
-
-                // Capture and Send
-                await sock.sendMessage(remoteJid, { text: `⏳ *Mengambil gambar dari CCTV: ${target.lokasi}...*` }, { quoted: m });
-                const imagePath = await cctvService.captureFrame(target.url);
-
-                await sock.sendMessage(remoteJid, { 
-                    image: fs.readFileSync(imagePath),
-                    caption: `✅ *CCTV: ${target.lokasi} (${target.kota})*\n\n_Waktu: ${new Date().toLocaleString('id-ID')}_`
+        // 1. If only city name is provided, search available locations
+        if (args.length === 1) {
+            await sock.sendMessage(remoteJid, { text: `⏳ *AI sedang mencari data lokasi CCTV/ATCS yang tersedia di ${kota}...*` }, { quoted: m });
+            
+            const locations = await cctvAgent.findAvailableLocations(kota);
+            
+            if (!locations || locations.length === 0) {
+                return await sock.sendMessage(remoteJid, { 
+                    text: `❌ AI gagal menemukan data lokasi CCTV untuk *${kota}* di internet. Situs ATCS mungkin sedang down atau diproteksi.` 
                 }, { quoted: m });
-
-                if (fs.existsSync(imagePath)) fs.unlinkSync(imagePath);
-                return;
             }
+
+            let msg = `📍 *Daftar CCTV Terdeteksi di ${kota}* \n\n`;
+            locations.forEach((l, i) => msg += `${i + 1}. ${l}\n`);
+            msg += `\n_Gunakan \`!cctv ${kota} <lokasi>\` untuk melihat._`;
+
+            return await sock.sendMessage(remoteJid, { text: msg }, { quoted: m });
         }
 
-        // Default help
-        await sock.sendMessage(remoteJid, { text: help }, { quoted: m });
+        // 2. If city and location are provided, find specific URL
+        const lokasi = args.slice(1).join(' ').toLowerCase();
+
+        await sock.sendMessage(remoteJid, { text: `⏳ *AI sedang menelusuri web untuk mencari link CCTV ${lokasi} (${kota})...*` }, { quoted: m });
+        
+        const cctvUrl = await cctvAgent.findCctvUrl(kota, lokasi);
+        
+        if (!cctvUrl) {
+            // Provide recommendations if not found
+            await sock.sendMessage(remoteJid, { text: `⚠️ AI gagal menemukan link CCTV untuk *${lokasi}*. Sedang memuat rekomendasi lokasi lain...` }, { quoted: m });
+            const locations = await cctvAgent.findAvailableLocations(kota);
+            
+            let availableMsg = `❌ *${lokasi}* tidak ditemukan atau tidak tersedia secara publik.\n\n💡 *CCTV yang mungkin bisa diakses di ${kota}:*\n`;
+            if (locations && locations.length > 0) {
+                locations.slice(0, 10).forEach((l, i) => availableMsg += `${i + 1}. ${l}\n`);
+                availableMsg += `\n_Gunakan \`!cctv ${kota} <lokasi>\` untuk mencoba lagi._`;
+            } else {
+                availableMsg += `\n_Tidak ada data kamera ATCS publik yang terdeteksi untuk kota ini._`;
+            }
+            return await sock.sendMessage(remoteJid, { text: availableMsg }, { quoted: m });
+        }
+
+        // 3. Capture Frame
+        await sock.sendMessage(remoteJid, { text: `⏳ *Link ditemukan! Sedang mengambil gambar (Snapshot)...*` }, { quoted: m });
+        
+        try {
+            const imagePath = await cctvService.captureFrame(cctvUrl);
+            await sock.sendMessage(remoteJid, { 
+                image: fs.readFileSync(imagePath),
+                caption: `✅ *CCTV: ${lokasi} (${kota})*\n\n✨ _Data ditarik secara real-time oleh AI._\n\n_Waktu: ${new Date().toLocaleString('id-ID')}_`
+            }, { quoted: m });
+
+            if (fs.existsSync(imagePath)) fs.unlinkSync(imagePath);
+        } catch (captureError) {
+            log.error('Capture Error:', captureError.message);
+            const isPortalError = captureError.message.includes('portal umum') || captureError.message.includes('OFFLINE_404');
+            
+            if (isPortalError) {
+                // Show list of specific locations instead
+                const locations = await cctvAgent.findAvailableLocations(kota);
+                let msg = `⚠️ *Tidak bisa mengakses stream untuk "${lokasi}".*\n\n`;
+                msg += `💡 *Coba salah satu nama kamera spesifik di bawah ini:*\n`;
+                if (locations && locations.length > 0) {
+                    locations.slice(0, 10).forEach((l, i) => msg += `${i + 1}. ${l}\n`);
+                    msg += `\n_Gunakan \`!cctv ${kota} <nama kamera>\` untuk mencoba._`;
+                } else {
+                    msg += `_Tidak ada data kamera tersedia._`;
+                }
+                return await sock.sendMessage(remoteJid, { text: msg }, { quoted: m });
+            }
+            
+            return await sock.sendMessage(remoteJid, { 
+                text: `❌ AI berhasil menemukan link, namun server CCTV (Dishub/ATCS) menolak koneksi atau sedang offline saat pengambilan gambar.\n\n_URL: ${cctvUrl}_` 
+            }, { quoted: m });
+        }
 
     } catch (error) {
         log.error('CCTV Command Error:', error);

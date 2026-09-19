@@ -4,9 +4,9 @@ import crypto from 'crypto';
 
 export const cacheService = {
     /**
-     * Get cached metadata for a URL
+     * Get cached metadata
      */
-    getCache: async (url) => {
+    get: async (url) => {
         try {
             const docId = crypto.createHash('md5').update(url).digest('hex');
             const doc = await db.collection('media_cache').doc(docId).get();
@@ -22,7 +22,7 @@ export const cacheService = {
     /**
      * Store metadata in cache
      */
-    saveCache: async (url, metadata) => {
+    set: async (url, metadata) => {
         try {
             const docId = crypto.createHash('md5').update(url).digest('hex');
             await db.collection('media_cache').doc(docId).set({
@@ -31,8 +31,7 @@ export const cacheService = {
                 updated_at: new Date().toISOString()
             });
         } catch (err) {
-            log.error(`Cache Save Error: ${err.message}`);
+            log.error(`Cache Set Error: ${err.message}`);
         }
     }
 };
-

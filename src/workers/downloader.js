@@ -9,6 +9,14 @@ import { usageService } from '../services/usageService.js';
 
 const execAsync = promisify(exec);
 const DOWNLOAD_DIR = path.resolve(process.cwd(), 'temp/downloads');
+const EXEC_TIMEOUT = 120_000; // 2 minutes max for any yt-dlp command
+
+/**
+ * Checks if a URL is from TikTok
+ * @param {string} url
+ * @returns {boolean}
+ */
+const isTikTokUrl = (url) => /tiktok\.com|vm\.tiktok|vt\.tiktok/i.test(url);
 
 /**
  * Maps technical errors to user-friendly messages
@@ -21,6 +29,9 @@ const mapError = (error) => {
     if (msg.includes('You need to log in') || msg.includes('posts are private') || msg.includes('private')) {
         return '❌ Akun ini bersifat *Private*. Bot tidak bisa mengaksesnya kecuali Anda mengunggah cookies dari akun yang memfollow user tersebut.';
     }
+    if (msg.includes('HTTP redirect to login page') || msg.includes('accounts/login')) {
+        return '❌ Sesi login kedaluwarsa atau cookies tidak valid. Silakan update file cookies.txt Anda agar bot bisa mengakses konten platform ini.';
+    }
     if (msg.includes('Video unavailable') || msg.includes('not found') || msg.includes('404')) {
         return '❌ Konten tidak ditemukan atau sudah dihapus.';
     }
@@ -32,6 +43,9 @@ const mapError = (error) => {
     }
     if (msg.includes('Sign in to confirm your age')) {
         return '❌ Konten ini dibatasi usia (Age Restricted).';
+    }
+    if (msg.includes('TIMEOUT') || msg.includes('took too long')) {
+        return '❌ Server platform terlalu lama merespons (>2 menit). Coba lagi nanti atau gunakan link alternatif.';
     }
     
     return `❌ Terjadi kesalahan teknis: ${msg.split('\n')[0]}`;
@@ -49,6 +63,38 @@ const generateThumbnail = async (videoPath, outputPath) => {
     } catch (err) {
         log.warn(`Failed to generate thumbnail: ${err.message}`);
         return null;
+    }
+};
+
+/**
+ * Ensures a video file uses H.264+AAC codecs for WhatsApp playback compatibility.
+ * Re-encodes via ffmpeg if the video uses VP9, AV1, or other unsupported codecs.
+ * @param {string} filePath
+ */
+const ensureWhatsAppCompatible = async (filePath) => {
+    if (!/\.mp4$/i.test(filePath)) return;
+    try {
+        const { stdout: vcodec } = await execAsync(
+            `ffprobe -v error -select_streams v:0 -show_entries stream=codec_name -of default=noprint_wrappers=1:nokey=1 "${filePath}"`
+        );
+        const codec = vcodec.trim().toLowerCase();
+
+        if (codec === 'h264') {
+            log.info(`[Downloader] ${path.basename(filePath)} already H.264, skipping re-encode`);
+            return;
+        }
+
+        log.info(`[Downloader] Re-encoding ${path.basename(filePath)} from ${codec} → H.264 for WhatsApp...`);
+        const tempPath = filePath.replace(/\.mp4$/i, '_h264.mp4');
+        await execAsync(
+            `ffmpeg -i "${filePath}" -c:v libx264 -preset fast -crf 23 -c:a aac -movflags +faststart "${tempPath}" -y`,
+            { timeout: EXEC_TIMEOUT }
+        );
+        fs.unlinkSync(filePath);
+        fs.renameSync(tempPath, filePath);
+        log.success(`[Downloader] Re-encoded ${path.basename(filePath)} to H.264 successfully`);
+    } catch (err) {
+        log.warn(`[Downloader] Re-encode check failed, keeping original: ${err.message}`);
     }
 };
 
@@ -98,18 +144,29 @@ export const downloaderService = {
             
             const userAgent = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
             const browser = settings.browserCookies;
-            const cookiesArg = settings.cookiesPath ? `--cookies "${settings.cookiesPath}"` : `--cookies-from-browser ${browser}`;
+            // TikTok doesn't need cookies and browser cookies can cause hangs (locked Chrome profile)
+            const isTikTok = isTikTokUrl(url);
+            const cookiesArg = isTikTok
+                ? ''
+                : (settings.cookiesPath ? `--cookies "${settings.cookiesPath}"` : `--cookies-from-browser ${browser}`);
 
             if (!entries) {
-                log.info(`Cache miss for ${url}, fetching fresh metadata...`);
+                log.info(`Cache miss for ${url}, fetching fresh metadata...${isTikTok ? ' (TikTok: skipping cookies)' : ''}`);
                 try {
-                    const { stdout } = await execAsync(`yt-dlp --dump-json ${cookiesArg} --user-agent "${userAgent}" "${url}"`);
+                    const { stdout } = await execAsync(
+                        `yt-dlp --dump-json ${cookiesArg} --socket-timeout 30 --user-agent "${userAgent}" "${url}"`,
+                        { timeout: EXEC_TIMEOUT }
+                    );
                     stdoutRaw = stdout;
                 } catch (err) {
+                    if (err.killed) throw new Error('TIMEOUT: yt-dlp took too long (>2 min). The platform might be blocking the request.');
                     // Fallback for Instagram Stories if chrome fails and no static cookies file is provided
                     if (err.message.includes('log in') && browser === 'chrome' && !settings.cookiesPath) {
                         log.info('Chrome cookies failed for IG Story, trying Firefox fallback...');
-                        const { stdout } = await execAsync(`yt-dlp --dump-json --cookies-from-browser firefox --user-agent "${userAgent}" "${url}"`);
+                        const { stdout } = await execAsync(
+                            `yt-dlp --dump-json --cookies-from-browser firefox --socket-timeout 30 --user-agent "${userAgent}" "${url}"`,
+                            { timeout: EXEC_TIMEOUT }
+                        );
                         stdoutRaw = stdout;
                     } else {
                         throw err;
@@ -134,21 +191,24 @@ export const downloaderService = {
             }
 
             // Build yt-dlp command to download all into the subdir
-            const finalCookiesArg = (stdoutRaw && stdoutRaw.includes('firefox') && !settings.cookiesPath) 
-                ? '--cookies-from-browser firefox' 
-                : (settings.cookiesPath ? `--cookies "${settings.cookiesPath}"` : `--cookies-from-browser ${settings.browserCookies}`);
+            const finalCookiesArg = isTikTok
+                ? ''
+                : ((stdoutRaw && stdoutRaw.includes('firefox') && !settings.cookiesPath)
+                    ? '--cookies-from-browser firefox'
+                    : (settings.cookiesPath ? `--cookies "${settings.cookiesPath}"` : `--cookies-from-browser ${settings.browserCookies}`));
                 
             const command = `yt-dlp ` +
-                            `-f "bestvideo[height<=720]+bestaudio/best[height<=720]/best" ` +
+                            `-f "bv*[height<=720]+ba/b[height<=720]/bv*+ba/b" ` +
                             `--merge-output-format mp4 ` +
                             `${finalCookiesArg} ` +
+                            `--socket-timeout 30 ` +
                             `--user-agent "${userAgent}" ` +
                             `--no-warnings ` +
                             `-o "${outputSubDir}/%(playlist_index)s_%(title)s.%(ext)s" ` +
                             `"${url}"`;
             
             log.info(`Executing batch: ${command}`);
-            await execAsync(command);
+            await execAsync(command, { timeout: EXEC_TIMEOUT });
 
             // Find all downloaded media files & generate thumbnails
             const files = [];
@@ -164,8 +224,11 @@ export const downloaderService = {
                 const fileName = readdir[i];
                 const entry = entries[i] || entries[0];
                 const filePath = path.join(outputSubDir, fileName);
+
+                // Re-encode VP9/AV1 → H.264 for WhatsApp playback
+                await ensureWhatsAppCompatible(filePath);
+
                 const thumbPath = filePath.replace(/\.[^.]+$/, '.jpg');
-                
                 await generateThumbnail(filePath, thumbPath);
 
                 files.push({
@@ -190,13 +253,13 @@ export const downloaderService = {
                 totalSizeMb
             };
         } catch (error) {
-            // 🔄 Fallback to gallery-dl for unsupported URLs (like IG Highlights)
-            if (error.message.includes('Unsupported URL') || error.message.includes('Falling back on generic')) {
+            // 🔄 Fallback to gallery-dl for unsupported URLs (like IG Highlights, photo posts)
+            if (error.message.includes('Unsupported URL') || error.message.includes('Falling back on generic') || error.message.includes('No video formats found')) {
                 log.info('yt-dlp failed with Unsupported URL, trying gallery-dl fallback...');
                 try {
                     const cookiesArg = settings.cookiesPath ? `--cookies "${settings.cookiesPath}"` : `--cookies-from-browser ${settings.browserCookies}`;
                     const galleryCommand = `gallery-dl ${cookiesArg} -D "${outputSubDir}" "${url}"`;
-                    await execAsync(galleryCommand);
+                    await execAsync(galleryCommand, { timeout: EXEC_TIMEOUT });
 
                     // Find all downloaded files (mp4, jpg, etc)
                     const findFiles = (dir) => {
@@ -321,7 +384,7 @@ export const downloaderService = {
             };
         } catch (error) {
             log.error('Image download error:', error.message);
-            throw error;
+            throw new Error(mapError(error));
         }
     },
 
@@ -347,7 +410,10 @@ export const downloaderService = {
             
             if (!entries) {
                 log.info(`Cache miss for audio ${url}, fetching fresh metadata...`);
-                const { stdout: stdoutRaw } = await execAsync(`yt-dlp --dump-json ${cookiesArg} --user-agent "${userAgent}" "${url}"`);
+                const { stdout: stdoutRaw } = await execAsync(
+                    `yt-dlp --dump-json ${cookiesArg} --socket-timeout 30 --user-agent "${userAgent}" "${url}"`,
+                    { timeout: EXEC_TIMEOUT }
+                );
                 const metadataLines = stdoutRaw.trim().split('\n');
                 entries = metadataLines.map(line => JSON.parse(line));
                 await cacheService.set(url, entries);
@@ -375,7 +441,7 @@ export const downloaderService = {
                             `"${url}"`;
             
             log.info(`Executing audio extraction: ${command}`);
-            await execAsync(command);
+            await execAsync(command, { timeout: EXEC_TIMEOUT });
 
             // 3. Find files & Tag metadata
             const files = [];

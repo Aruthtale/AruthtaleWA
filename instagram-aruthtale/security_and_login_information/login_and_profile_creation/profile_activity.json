@@ -1,0 +1,239 @@
+[
+  {
+    "timestamp": 1780566307,
+    "media": [
+      
+    ],
+    "label_values": [
+      {
+        "label": "Login Terakhir",
+        "timestamp_value": 1780566307
+      },
+      {
+        "label": "Jenis",
+        "value": "Login"
+      },
+      {
+        "label": "Alamat IP",
+        "value": "103.26.188.11"
+      },
+      {
+        "label": "Nomor port",
+        "value": "51732"
+      },
+      {
+        "label": "Aplikasi",
+        "value": "Web"
+      },
+      {
+        "label": "Versi aplikasi",
+        "value": ""
+      },
+      {
+        "label": "Agen Pengguna",
+        "value": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36"
+      },
+      {
+        "label": "Bahasa",
+        "value": "en"
+      },
+      {
+        "label": "Cookie",
+        "value": "afgH********************"
+      },
+      {
+        "label": "ID Perangkat",
+        "value": "210A98FB-7B58-45F2-8E97-A4C03A239613"
+      },
+      {
+        "label": "Detail",
+        "dict": [
+          {
+            "label": "Lokasi",
+            "value": "Cianjur Regency, ID"
+          }
+        ]
+      }
+    ],
+    "fbid": "17921459412366038"
+  },
+  {
+    "timestamp": 1780566276,
+    "media": [
+      
+    ],
+    "label_values": [
+      {
+        "label": "Login Terakhir",
+        "timestamp_value": 1780566276
+      },
+      {
+        "label": "Jenis",
+        "value": "Login"
+      },
+      {
+        "label": "Alamat IP",
+        "value": "103.26.188.11"
+      },
+      {
+        "label": "Nomor port",
+        "value": "46445"
+      },
+      {
+        "label": "Aplikasi",
+        "value": "Android"
+      },
+      {
+        "label": "Versi aplikasi",
+        "value": "431.1.0.49.82"
+      },
+      {
+        "label": "Agen Pengguna",
+        "value": "Instagram 431.1.0.49.82 Android (30/11; 440dpi; 1080x2340; Xiaomi/xiaomi; Redmi Note 8; ginkgo; qcom; in_ID; 981604583)"
+      },
+      {
+        "label": "Bahasa",
+        "value": "id"
+      },
+      {
+        "label": "Cookie",
+        "value": "agip********************"
+      },
+      {
+        "label": "ID Perangkat",
+        "value": "01d9ca30-d663-406b-b875-3266e781838e"
+      },
+      {
+        "label": "Detail",
+        "dict": [
+          {
+            "label": "Lokasi",
+            "value": "Cianjur Regency, ID"
+          }
+        ]
+      }
+    ],
+    "fbid": "17921459343366038"
+  },
+  {
+    "timestamp": 1780566274,
+    "media": [
+      
+    ],
+    "label_values": [
+      {
+        "label": "Login Terakhir",
+        "timestamp_value": 1780566274
+      },
+      {
+        "label": "Jenis",
+        "value": "Checkpoint"
+      },
+      {
+        "label": "Alamat IP",
+        "value": "103.26.188.11"
+      },
+      {
+        "label": "Nomor port",
+        "value": "46445"
+      },
+      {
+        "label": "Aplikasi",
+        "value": "Android"
+      },
+      {
+        "label": "Versi aplikasi",
+        "value": "431.1.0.49.82"
+      },
+      {
+        "label": "Agen Pengguna",
+        "value": "Instagram 431.1.0.49.82 Android (30/11; 440dpi; 1080x2340; Xiaomi/xiaomi; Redmi Note 8; ginkgo; qcom; in_ID; 981604583)"
+      },
+      {
+        "label": "Bahasa",
+        "value": "id"
+      },
+      {
+        "label": "Cookie",
+        "value": "agip********************"
+      },
+      {
+        "label": "ID Perangkat",
+        "value": "01d9ca30-d663-406b-b875-3266e781838e"
+      },
+      {
+        "label": "Detail",
+        "dict": [
+          
+        ]
+      }
+    ],
+    "fbid": "17921459079366038"
+  },
+  {
+    "timestamp": 1780566272,
+    "media": [
+      
+    ],
+    "label_values": [
+      {
+        "label": "Login Terakhir",
+        "timestamp_value": 1780566272
+      },
+      {
+        "label": "Jenis",
+        "value": "Profil diubah"
+      },
+      {
+        "label": "Alamat IP",
+        "value": "103.26.188.11"
+      },
+      {
+        "label": "Nomor port",
+        "value": "46445"
+      },
+      {
+        "label": "Aplikasi",
+        "value": "Android"
+      },
+      {
+        "label": "Versi aplikasi",
+        "value": "431.1.0.49.82"
+      },
+      {
+        "label": "Agen Pengguna",
+        "value": "Instagram 431.1.0.49.82 Android (30/11; 440dpi; 1080x2340; Xiaomi/xiaomi; Redmi Note 8; ginkgo; qcom; in_ID; 981604583)"
+      },
+      {
+        "label": "Bahasa",
+        "value": "id"
+      },
+      {
+        "label": "Cookie",
+        "value": "agip********************"
+      },
+      {
+        "label": "ID Perangkat",
+        "value": "01d9ca30-d663-406b-b875-3266e781838e"
+      },
+      {
+        "label": "Detail",
+        "dict": [
+          {
+            "label": "Jenis",
+            "value": "password"
+          },
+          {
+            "label": "Nilai baru",
+            "value": "\"None\""
+          },
+          {
+            "label": "Nilai sebelumnya",
+            "value": "\"None\""
+          }
+        ]
+      }
+    ],
+    "fbid": "17921459076366038"
+  }
+]

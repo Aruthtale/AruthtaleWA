@@ -1,10 +1,5 @@
-import { AI_MODELS, COMMAND_TASK_MAP, PROVIDERS, TIER_LABELS } from './models.js';
-import { askNvidia } from './nvidia.js';
-import { askGroq } from './groq.js';
-import { askCerebras } from './cerebras.js';
-import { askOpenRouter } from './openrouter.js';
-import { askGemini, chatWithTools, askGeminiStreaming } from './gemini.js';
-import { askKimi } from './kimi.js';
+import { AI_MODELS, COMMAND_TASK_MAP } from './models.js';
+import { askNineRouter } from './openrouter.js';
 import { classifyIntent } from './classifier.js';
 import { log } from '../utils/logger.js';
 import { knowledgeService } from '../services/knowledge.js';
@@ -12,38 +7,30 @@ import { insert } from '../services/firebaseService.js';
 import { settings } from '../config/settings.js';
 
 /**
- * Smart AI Router v2.0 — 3-Tier Provider Architecture
- * 
+ * Smart AI Router v3.0 — 9Router Only (Aruthtale)
+ *
  * Flow:
- *   Pesan masuk → Smart Router → Classify Task
- *     → Tier 1 (NVIDIA NIM) → try all NVIDIA models
- *     → Tier 2 (Groq LPU)   → try all Groq models (only if ALL NVIDIA fail)
- *     → Tier 3 (Emergency)   → OpenRouter / Google AI Studio / Cerebras
- *     → Safety Filter (Nemotron Content Safety)
- *     → Response ke user
- * 
- * Special cases:
- *   - Audio → always Gemini Native
- *   - Automation/Project + Owner → Gemini Native with Tools (Tier 0)
- *   - OpenRouter ONLY runs after ALL NVIDIA providers fail
+ * Pesan masuk → Classify Task → Ambil model chain
+ * → Coba model satu per satu via 9Router
+ * → Return response pertama yang berhasil
  */
 export const aiRouter = {
 
     route: async (prompt, options = {}) => {
-        // --- Audio always goes to Gemini Native ---
+        // Audio always goes to Gemini via 9Router
         if (options.audio) {
-            log.ai('[Router] 🎵 Audio detected → Gemini Native');
-            const result = await askGemini(prompt, { ...options, model: 'gemini-2.0-flash-exp' });
-            return { ...result, model: 'gemini-native-audio', provider: 'native', tier: 0 };
+            log.ai('[Router] 🎵 Audio detected → 9Router (Gemini)');
+            const result = await askNineRouter(prompt, 'gemini/gemini-2.0-flash-exp', { ...options });
+            return { ...result, model: 'gemini-native-audio', provider: '9router', tier: 0 };
         }
 
-        // --- Determine task ---
+        // Determine task
         let task = options.task || 'AUTO';
         if (task === 'AUTO') {
             task = classifyIntent(prompt);
         }
 
-        // --- Auto-Context for Project Queries ---
+        // Auto-Context for Project Queries
         if (task === 'PROJECT') {
             try {
                 log.ai('[Router] 📂 Auto-fetching context for "ai-wa-bot"...');
@@ -54,156 +41,53 @@ export const aiRouter = {
             }
         }
 
-        // --- Auto-detect vision task ---
+        // Auto-detect vision task
         if (options.image && task === 'GENERAL') {
             task = 'VISION';
         }
 
-        // --- Get model chain for this task ---
+        // Get model chain for this task
         const modelConfig = AI_MODELS[task] || AI_MODELS.GENERAL;
         const chain = modelConfig.chain;
 
         log.ai(`[Router] 🎯 Task: ${task} (${modelConfig.name})`);
-        log.ai(`[Router] 📋 Chain: ${chain.length} models across ${new Set(chain.map(m => m.tier)).size} tiers`);
+        log.ai(`[Router] 📋 Chain: ${chain.length} models`);
 
         let lastError = null;
-        let currentTier = -1;
-        let consecutiveTierFailures = 0;  // Track consecutive failures per tier
-        const MAX_TIER_FAILURES = 2;       // Skip remaining models in tier after N failures
 
         for (const config of chain) {
-            log.info(`[Router Debug] Checking ${config.id} - tier: ${config.tier}, lastError: ${lastError ? lastError.message : 'none'}`);
-            
-            // Smart Tier Skip: If we've had too many failures in current tier, skip to next
-            if (config.tier === currentTier && consecutiveTierFailures >= MAX_TIER_FAILURES) {
-                log.ai(`[Router] ⏩ Skipping ${config.id} (${consecutiveTierFailures} consecutive failures in tier ${currentTier})`);
-                continue;
-            }
-
-            // Log tier transitions & reset failure counter
-            if (config.tier !== currentTier) {
-                currentTier = config.tier;
-                consecutiveTierFailures = 0;
-                log.ai(`[Router] ── ${TIER_LABELS[currentTier] || `Tier ${currentTier}`} ──`);
-            }
-
             const startTime = Date.now();
             try {
-                log.ai(`[Router] Trying ${config.provider.toUpperCase()}: ${config.id}`);
+                log.ai(`[Router] Trying: ${config.id}`);
 
-                let result;
-
-                // --- Format history for non-Gemini providers ---
+                // Sanitize history: remove poisoned model identity responses
                 let history = options.history;
-                if (config.provider !== PROVIDERS.NATIVE && history && history.length > 0 && history[0].parts) {
-                    history = history.map(m => ({
-                        role: m.role === 'model' ? 'assistant' :
-                              m.role === 'system' ? 'system' : 'user',
-                        content: m.parts[0].text
-                    }));
-                }
-
-                // --- Sanitize history: remove poisoned model identity responses ---
-                // Prevents new model from parroting old (wrong) model names from history
                 if (history && history.length > 0) {
                     const modelNamePattern = /(?:menggunakan model|using model|model.*(?:gemini|gpt|llama|deepseek|glm|mistral|minimax|kimi))/i;
                     history = history.filter(m => {
                         const content = m.content || m.parts?.[0]?.text || '';
                         const role = m.role === 'model' ? 'assistant' : m.role;
-                        // Only filter assistant responses that mention model names
                         return !(role === 'assistant' && modelNamePattern.test(content));
                     });
                 }
-                // --- Inject model metadata so AI can self-report accurately ---
-                const modelMeta = `\n[IDENTITAS MODEL - WAJIB DIPATUHI]\nModel ID: ${config.id}\nProvider: ${config.provider.toUpperCase()}\nTier: ${TIER_LABELS[config.tier] || 'Tier ' + config.tier}\nATURAN KRITIS: Jika user bertanya model apa yang kamu gunakan, WAJIB jawab "${config.id}" via ${config.provider.toUpperCase()}. JANGAN PERNAH mengarang atau menggunakan nama model dari percakapan sebelumnya. Ini adalah identitas AKTUAL kamu saat ini.`;
-                const enrichedSystemInstruction = options.systemInstruction 
-                    ? `${options.systemInstruction}\n${modelMeta}`
-                    : modelMeta;
 
-                // === DISPATCH TO PROVIDER ===
-                switch (config.provider) {
+                const result = await askNineRouter(prompt, config.id, {
+                    history: history,
+                    systemInstruction: options.systemInstruction,
+                    image: options.image,
+                    audio: options.audio,
+                });
 
-                    case PROVIDERS.NATIVE: {
-                        // Google AI Studio — supports tools for Automation/Project
-                        const nativeOpts = { ...options, model: config.id, systemInstruction: enrichedSystemInstruction };
-                        if ((task === 'AUTOMATION' || task === 'PROJECT') && options.isOwner) {
-                            log.ai(`[Router] 🔧 Using Tools for ${task} task (Owner Authorized)`);
-                            result = await chatWithTools(prompt, nativeOpts);
-                        } else if (task === 'AUTOMATION' || task === 'PROJECT') {
-                            log.warn(`[Router] 🔒 Security Block: Non-owner attempted ${task} task. Downgrading.`);
-                            result = await askGemini(prompt, nativeOpts);
-                        } else if (options.stream) {
-                            log.ai(`[Router] 📡 Using Streaming for ${task} task`);
-                            result = await askGeminiStreaming(prompt, nativeOpts);
-                        } else {
-                            result = await askGemini(prompt, nativeOpts);
-                        }
-                        break;
-                    }
-
-                    case PROVIDERS.NVIDIA: {
-                        result = await askNvidia(prompt, config.id, {
-                            history: history,
-                            systemInstruction: enrichedSystemInstruction,
-                            image: options.image,
-                            temperature: options.temperature,
-                        });
-                        break;
-                    }
-
-                    case PROVIDERS.GROQ: {
-                        result = await askGroq(prompt, config.id, {
-                            history: history,
-                            systemInstruction: enrichedSystemInstruction,
-                            image: options.image,
-                            temperature: options.temperature,
-                        });
-                        break;
-                    }
-
-                    case PROVIDERS.OPENROUTER: {
-                        result = await askOpenRouter(prompt, config.id, {
-                            history: history,
-                            systemInstruction: enrichedSystemInstruction,
-                            image: options.image
-                        });
-                        break;
-                    }
-
-                    case PROVIDERS.CEREBRAS: {
-                        result = await askCerebras(prompt, config.id, {
-                            history: history,
-                            systemInstruction: enrichedSystemInstruction,
-                            temperature: options.temperature,
-                        });
-                        break;
-                    }
-
-                    case PROVIDERS.KIMI: {
-                        result = await askKimi(prompt, {
-                            ...options,
-                            systemInstruction: enrichedSystemInstruction,
-                            history: history,
-                            model: config.id
-                        });
-                        break;
-                    }
-
-                    default:
-                        throw new Error(`Unknown provider: ${config.provider}`);
-                }
-
-                // --- Validate response ---
+                // Validate response
                 if (result.text && !result.text.includes('[Error]')) {
                     const latency = Date.now() - startTime;
-                    log.ai(`[Router] ✅ Success: ${config.provider.toUpperCase()} → ${config.id}`);
-                    
-                    // Track analytics (fire and forget via IIFE)
+                    log.ai(`[Router] ✅ Success: ${config.id}`);
+
+                    // Track analytics (fire and forget)
                     (async () => {
                         const { error: dbError } = await insert('ai_metrics', {
-                            provider: config.provider,
+                            provider: '9router',
                             model: config.id,
-                            tier: config.tier,
                             status: 'success',
                             latency: latency
                         });
@@ -213,8 +97,7 @@ export const aiRouter = {
                     return {
                         ...result,
                         model: config.id,
-                        provider: config.provider,
-                        tier: config.tier
+                        provider: '9router',
                     };
                 }
 
@@ -223,16 +106,14 @@ export const aiRouter = {
             } catch (error) {
                 const latency = Date.now() - startTime;
                 lastError = error;
-                consecutiveTierFailures++;
                 const status = error.response?.status || error.message;
-                log.warn(`[Router] ❌ ${config.provider.toUpperCase()} ${config.id} failed: ${status}`);
-                
-                // Track analytics error (fire and forget via IIFE)
+                log.warn(`[Router] ❌ ${config.id} failed: ${status}`);
+
+                // Track analytics error (fire and forget)
                 (async () => {
                     const { error: dbError } = await insert('ai_metrics', {
-                        provider: config.provider,
+                        provider: '9router',
                         model: config.id,
-                        tier: config.tier,
                         status: 'error',
                         latency: latency
                     });
@@ -241,28 +122,14 @@ export const aiRouter = {
             }
         }
 
-        // === ULTIMATE SAFETY NET ===
-        log.ai('[Router] 🆘 All chains failed → Gemini Native Safety Net');
-        try {
-            const result = await askGemini(prompt, { ...options, model: 'gemini-2.0-flash-exp' });
-            return { ...result, model: 'gemini-native-fallback', provider: 'native', tier: 99 };
-        } catch (geminiError) {
-            log.error('[Router] 💀 CRITICAL FAILURE — All providers exhausted', geminiError.message);
-            return {
-                text: `❌ *Semua AI Provider sedang tidak tersedia.*\n\n` +
-                      `📊 Status:\n` +
-                      `• NVIDIA NIM: Offline\n` +
-                      `• Groq LPU: Offline\n` +
-                      `• OpenRouter: Offline\n` +
-                      `• Google AI Studio: Offline\n` +
-                      `• Cerebras: Offline\n\n` +
-                      `Coba lagi dalam beberapa menit.`,
-                usage: { totalTokenCount: 0 },
-                model: 'none',
-                provider: 'none',
-                tier: -1
-            };
-        }
+        // All models failed
+        log.ai('[Router] 🆘 All models failed');
+        return {
+            text: `❌ *Semua AI Model sedang tidak tersedia.*\n\nCoba lagi dalam beberapa menit.`,
+            usage: { totalTokenCount: 0 },
+            model: 'none',
+            provider: 'none',
+        };
     }
 };
 

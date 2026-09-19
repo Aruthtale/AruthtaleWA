@@ -73,6 +73,15 @@ class FirebaseBridge {
                   result: `Perintah ${data.payload} berhasil diteruskan ke Core System.`,
                   completed_at: admin.firestore.FieldValue.serverTimestamp()
                 });
+              } else if (data.action === 'RUN_SKILL') {
+                const { productivityService } = await import('./productivityService.js');
+                const skillResult = await productivityService.runSkill(data.payload.name, data.payload.args);
+                
+                await doc.ref.update({
+                  status: skillResult.error ? 'failed' : 'completed',
+                  result: skillResult.error || skillResult.result,
+                  completed_at: admin.firestore.FieldValue.serverTimestamp()
+                });
               } else {
                 await doc.ref.update({
                   status: 'unsupported',
@@ -89,6 +98,26 @@ class FirebaseBridge {
                 });
             }
           }
+        });
+      });
+
+    // 📅 Listen for new project schedules/tasks from Flutter
+    this.db.collection('jadwal_project')
+      .where('status', '==', 'pending')
+      .onSnapshot(snapshot => {
+        snapshot.docChanges().forEach(async (change) => {
+            if (change.type === 'added') {
+                const doc = change.doc;
+                const data = doc.data();
+                log.info(`📅 New project task received from Flutter: ${data.title}`);
+                
+                // You can add logic here to create a local reminder or trigger a skill
+                // For now, we just mark it as 'synced'
+                await doc.ref.update({
+                    status: 'synced',
+                    synced_at: admin.firestore.FieldValue.serverTimestamp()
+                });
+            }
         });
       });
   }

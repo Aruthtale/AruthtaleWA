@@ -30,8 +30,8 @@ export default async (sock, m, args) => {
         const finalPrompt = promptText.replace(/^"|"$/g, '').trim();
         log.ai(`Optimized English Prompt: ${finalPrompt}`);
 
-        // Daftar model yang akan dicoba jika gagal (v6.0 Update)
-        const models = ['flux', 'flux-realism', 'flux-pro', 'turbo', 'sana', 'default'];
+        // Daftar model yang akan dicoba jika gagal (v7.0 — Fallback ke HuggingFace)
+        const models = ['flux', 'flux-realism', 'turbo', 'default'];
         let lastError;
         let imageBuffer;
         let usedModel = '';
@@ -42,7 +42,7 @@ export default async (sock, m, args) => {
                 const modelParam = model === 'default' ? '' : `&model=${model}`;
                 const imageUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(finalPrompt)}?width=1024&height=1024&seed=${seed}${modelParam}&nologo=true`;
                 
-                log.ai(`Attempting image generation with model: ${model}...`);
+                log.ai(`[Pollinations] Attempting model: ${model}...`);
                 
                 const response = await axios.get(imageUrl, { 
                     responseType: 'arraybuffer', 
@@ -53,14 +53,39 @@ export default async (sock, m, args) => {
                 if (response.status === 200 && response.data.length > 20000) {
                     imageBuffer = Buffer.from(response.data);
                     usedModel = model;
-                    break; // Success!
+                    break;
                 } else {
                     throw new Error(`Invalid response or image too small (${response.data.length} bytes)`);
                 }
             } catch (err) {
-                log.warn(`Model ${model} failed: ${err.message}`);
+                log.warn(`[Pollinations] Model ${model} failed: ${err.message}`);
                 lastError = err;
-                // Continue to next model
+            }
+        }
+
+        // Fallback: HuggingFace Stable Diffusion
+        if (!imageBuffer) {
+            try {
+                log.ai('[Fallback] Trying HuggingFace Stable Diffusion...');
+                const hfUrl = 'https://api-inference.huggingface.co/models/stabilityai/stable-diffusion-xl-base-1.0';
+                const hfResponse = await axios.post(hfUrl, {
+                    inputs: finalPrompt,
+                    parameters: { negative_prompt: 'blurry, bad quality, distorted' }
+                }, {
+                    responseType: 'arraybuffer',
+                    timeout: 60000,
+                    headers: {
+                        'Authorization': 'Bearer hf_demo',
+                        'Content-Type': 'application/json'
+                    }
+                });
+                if (hfResponse.status === 200 && hfResponse.data.length > 20000) {
+                    imageBuffer = Buffer.from(hfResponse.data);
+                    usedModel = 'SDXL/HF';
+                    log.success('Image generated via HuggingFace fallback');
+                }
+            } catch (hfErr) {
+                log.warn(`[Fallback] HuggingFace failed: ${hfErr.message}`);
             }
         }
 

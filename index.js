@@ -2,6 +2,8 @@ import { connectToWhatsApp } from './src/services/whatsapp.js';
 import { log } from './src/utils/logger.js';
 import { startIdleWatcher } from './src/watchers/idleWatcher.js';
 import { startResourceWatcher } from './src/watchers/resourceWatcher.js';
+import { startScheduleWatcher } from './src/watchers/scheduleWatcher.js';
+import { startIgFollowWatcher } from './src/watchers/igFollowWatcher.js';
 import { cleanupService } from './src/services/cleanup.js';
 import { healthService } from './src/system/health.js';
 import { alertService } from './src/watchers/alertService.js';
@@ -22,6 +24,8 @@ const start = async () => {
         // 2. Start Automation Watchers
         startIdleWatcher(sock);
         startResourceWatcher(sock);
+        startScheduleWatcher(sock);
+        startIgFollowWatcher(sock);
         
         // 3. Start Auto-Cleanup, Health, & Alert Services
         cleanupService.init();
