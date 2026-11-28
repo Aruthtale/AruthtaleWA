@@ -79,7 +79,7 @@ export const createAnimatedSticker = async (inputPath, opts = {}) => {
 
         const cmd = `ffmpeg ${inputArgs} ` +
                     `-vcodec libwebp -filter:v "${vf}" ` +
-                    `-lossless 0 -compression_level 6 -q:v 40 -loop 0 -preset default -an -vsync 0 -t 00:00:04 ` +
+                    `-lossless 0 -compression_level 6 -q:v 40 -loop 0 -preset default -an -fps_mode passthrough -t 00:00:04 ` +
                     `"${outputPath}" -y`;
 
         await execAsync(cmd, { timeout: 60000 });
@@ -89,7 +89,7 @@ export const createAnimatedSticker = async (inputPath, opts = {}) => {
             log.warn(`Animated sticker ${(size / 1024 / 1024).toFixed(2)}MB > 1MB, kompres ulang...`);
             const cmd2 = `ffmpeg ${inputArgs} ` +
                          `-vcodec libwebp -filter:v "${vf}" ` +
-                         `-lossless 0 -compression_level 6 -q:v 20 -loop 0 -preset default -an -vsync 0 -t 00:00:03 ` +
+                         `-lossless 0 -compression_level 6 -q:v 20 -loop 0 -preset default -an -fps_mode passthrough -t 00:00:03 ` +
                          `"${outputPath}" -y`;
             await execAsync(cmd2, { timeout: 60000 });
         }

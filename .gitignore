@@ -11,6 +11,8 @@ session_v2.bak-*/
 credentials.json
 token.json
 cookies.txt
+cookies.txt.bak-*
+config/credentials/cookies.txt.bak-*
 config/credentials/ig_session.json
 config/credentials/ig_cookies.txt
 .env
