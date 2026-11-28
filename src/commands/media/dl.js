@@ -1,5 +1,4 @@
 import { downloaderService } from '../../workers/downloader.js';
-import { usageService } from '../../services/usageService.js';
 import { log } from '../../utils/logger.js';
 import { sanitizeUrl } from '../../utils/sanitizer.js';
 import fs from 'fs';
