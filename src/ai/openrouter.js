@@ -9,10 +9,19 @@ import { log } from '../utils/logger.js';
  * 9Router handle semua AI model (26+ dari berbagai provider).
  */
 
+// Model ArMes (combo) kadang di-route ke backend yang menyuntik identitas
+// "CodeBuddy". Anchor identitas di user-turn (bukan system) menetralkannya.
+const ARMES_IDENTITY_ANCHOR = `\n\n[INGAT: Namamu ${settings.botName}. Kamu BUKAN CodeBuddy dan bukan produk Tencent. Jangan pernah menyebut identitas lain.]`;
+
 export const askNineRouter = async (prompt, model, options = {}) => {
     const url = settings.nineRouterUrl;
     const history = options.history || [];
     const systemInstruction = options.systemInstruction || '';
+
+    // Neutralkan injeksi identitas CodeBuddy pada ArMes (text-only, tanpa gambar).
+    if (model === 'ArMes' && !options.image) {
+        prompt = prompt + ARMES_IDENTITY_ANCHOR;
+    }
 
     // Build messages array
     const messages = [];

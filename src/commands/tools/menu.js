@@ -1,57 +1,44 @@
-import { settings } from '../../config/settings.js';
-import { authService } from '../../services/authService.js';
-import fs from 'fs';
-import path from 'path';
-
 /**
- * Optimized & Minimalist Menu
+ * Menu (minimal / fokus)
+ * Sementara hanya menampilkan fitur yang aktif dipakai.
+ * Fitur lain yang belum dipakai didokumentasikan di docs/TODO-MENU.md
+ *
+ * Catatan: sengaja TIDAK memanggil authService (Firestore) dan TIDAK
+ * mengirim gambar, supaya menu tetap cepat & tidak memicu error
+ * PERMISSION_DENIED selama project Firebase masih mati.
  */
-export default async (sock, m, args) => {
+export default async (sock, m) => {
     const remoteJid = m.key.remoteJid;
-    const senderNumber = remoteJid.split('@')[0];
-    const isOwner = senderNumber === settings.ownerNumber;
-    const isAuthorized = await authService.isAuthorized(senderNumber);
 
-    let menuText = isOwner ? `\u{1F451} *ARVERZ OWNER CONSOLE*\n` : `\u{1F31F} *ARVERZ AI ASSISTANT*\n`;
-    menuText += `_Your Linux & Personal Automation Partner_\n`;
-    menuText += `_Grup: Mention bot untuk chat AI_\n\n`;
+    const menuText =
+        `╭───⊷ *ARVERZ MENU*\n` +
+        `│\n` +
+        `│ 🏷️ *STICKER* — satu perintah, otomatis\n` +
+        `│  • !stiker — balas/kirim gambar atau video\n` +
+        `│  • !stiker <link> — Pinterest, IG, TikTok, video\n` +
+        `│  • !stiker <link pack LINE / Telegram> — seluruh pack\n` +
+        `│    (opsional: --anim / --static)\n` +
+        `│\n` +
+        `│ ✂️ *REMOVE BACKGROUND*\n` +
+        `│  • !removebg — hapus background gambar\n` +
+        `│\n` +
+        `│ 📥 *DOWNLOADER*\n` +
+        `│  • !dl <url> — video/audio (TikTok, IG, YT, X, Pinterest)\n` +
+        `│  • !img <url> — ambil foto dari slideshow/galeri\n` +
+        `│\n` +
+        `│ 📹 *CCTV / ATCS*\n` +
+        `│  • !cctv <kota> — daftar kamera\n` +
+        `│  • !cctv <kota> <lokasi> — foto real-time\n` +
+        `│    Bandung, Cianjur, Belitung · owner-only\n` +
+        `│\n` +
+        `│ 📋 *LANJUTAN (TODO)*\n` +
+        `│  • [ ] commit + push 16 file (belum)\n` +
+        `│  • [ ] 9Router mati → kota lain belum bisa\n` +
+        `│  • [ ] CCTV Belitung: 12 kamera mati (server)\n` +
+        `│  • [ ] 58 command lain belum masuk menu\n` +
+        `│    (detail: docs/TODO-MENU.md)\n` +
+        `╰───────────────\n\n` +
+        `_v7.2.2 • + todo_\n`;
 
-    // --- PUBLIC SECTION ---
-    menuText += 
-        `╭───⊷ \u{1F31F} *PUBLIC*\n` +
-        `│ \u26A1 !ask, !dl, !img, !search, !ocr\n` +
-        `╰───────────────\n\n`;
-
-    // --- AUTHORIZED SECTION ---
-    if (isOwner || isAuthorized) {
-        menuText += 
-            `╭───⊷ \u{1F916} *SMART TOOLS*\n` +
-            `│ \u{1F3A8} !gen, !edit, !hd (AI Image)\n` +
-            `│ \u{1F3AB} !stiker, !vsticker, !linestiker, !removebg\n` +
-            `│ \u{1F4D1} !summary, !remind, !transkrip, !mp3\n` +
-            `╰───────────────\n\n`;
-    }
-
-    // --- OWNER SECTION ---
-    if (isOwner) {
-        menuText += 
-            `╭───⊷ \u{1F4BB} *ADMIN CONSOLE*\n` +
-            `│ \u{1F512} !sys, !stats, !usage, !logs, !cctv\n` +
-            `│ \u{1F4C5} !google, !todo, !jadwal, !mood, !osint\n` +
-            `│ \u{1F3AD} !persona, !history, !clearchat, !hdvideo\n` +
-            `│ \u{1F511} !auth, !reload, !ping, !spotify, !open\n` +
-            `╰───────────────\n\n`;
-    }
-
-    menuText += `\u{1F4CA} _v7.1.0 \u2014 Powered by Gemini 3.5 + NVIDIA NIM_`;
-
-    const logoPath = path.resolve(process.cwd(), 'assets/logo.png');
-    if (fs.existsSync(logoPath)) {
-        await sock.sendMessage(remoteJid, {
-            image: fs.readFileSync(logoPath),
-            caption: menuText
-        }, { quoted: m });
-    } else {
-        await sock.sendMessage(remoteJid, { text: menuText }, { quoted: m });
-    }
+    await sock.sendMessage(remoteJid, { text: menuText }, { quoted: m });
 };

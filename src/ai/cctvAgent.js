@@ -292,6 +292,138 @@ const resolveBandungCctvUrl = async (lokasi) => {
     return null;
 };
 
+/**
+ * Kab. Belitung — portal resmi (Kominfo/Diskominfo Belitung).
+ * Tidak ada API: daftar kamera tertanam sebagai JSON di <script id="cameraData">.
+ * Catatan: beberapa kamera dialihkan ke YouTube Live (yang bisa sudah berakhir).
+ */
+const BELITUNG_PORTAL = 'https://cctv.belitung.go.id/';
+const BELITUNG_CACHE_KEY = '_belitung_cameras_';
+const BELITUNG_ALIASES = ['belitung', 'tanjungpandan', 'tanjung pandan', 'sijuk', 'membalong', 'babel', 'bangka belitung', 'kepulauan bangka belitung'];
+const isBelitung = (kota) => BELITUNG_ALIASES.includes(String(kota || '').toLowerCase().trim());
+
+let lastBelitungCameras = null;
+
+/**
+ * Ambil HTML portal. Cloudflare sering menantang IP datacenter (403 cf-mitigated: challenge),
+ * jadi kalau direct fetch gagal → pakai reader yang mengembalikan HTML mentah.
+ */
+const fetchBelitungHtml = async () => {
+    const headers = {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'Accept-Language': 'id-ID,id;q=0.9,en;q=0.8'
+    };
+
+    try {
+        const res = await axios.get(BELITUNG_PORTAL, { timeout: 20000, headers, validateStatus: () => true });
+        const html = typeof res.data === 'string' ? res.data : '';
+        if (res.status === 200 && html.includes('cameraData')) return html;
+        log.warn(`[CCTV Agent] Belitung direct fetch HTTP ${res.status} — pakai fallback reader`);
+    } catch (err) {
+        log.warn(`[CCTV Agent] Belitung direct fetch gagal (${err.message}) — pakai fallback reader`);
+    }
+
+    const res = await axios.get(`https://r.jina.ai/${BELITUNG_PORTAL}`, {
+        timeout: 45000,
+        headers: { 'x-return-format': 'html', Accept: 'text/html' },
+        validateStatus: () => true
+    });
+    const html = typeof res.data === 'string' ? res.data : '';
+    if (res.status !== 200 || !html.includes('cameraData')) {
+        throw new Error(`fallback reader HTTP ${res.status}`);
+    }
+    return html;
+};
+
+const getBelitungCameraList = async () => {
+    const cached = cache.get(BELITUNG_CACHE_KEY);
+    if (cached && Date.now() - cached.time < CACHE_TTL) return cached.data;
+
+    log.system('[CCTV Agent] Fetching Belitung CCTV portal...');
+    try {
+        const html = await fetchBelitungHtml();
+        const raw = html.match(/<script id="cameraData" type="application\/json">([\s\S]*?)<\/script>/);
+        if (!raw) {
+            log.warn('[CCTV Agent] Belitung: blok cameraData tidak ditemukan');
+            return lastBelitungCameras;
+        }
+
+        const list = JSON.parse(raw[1]);
+        if (!Array.isArray(list) || list.length === 0) return lastBelitungCameras;
+
+        const cameras = list
+            .filter((c) => c && (c.is_active === 1 || c.is_active === true || c.is_active === '1'))
+            .map((c) => ({
+                id: c.id,
+                name: c.nama,
+                location: c.lokasi || c.nama,
+                region: c.region || '',
+                category: c.category || '',
+                url: c.stream_url,
+                isM3u8: /\.m3u8/i.test(c.stream_url || '')
+            }));
+
+        log.success(`[CCTV Agent] Belitung cameras loaded: ${cameras.length} (${cameras.filter((c) => c.isM3u8).length} HLS, ${cameras.filter((c) => !c.isM3u8).length} YouTube)`);
+        lastBelitungCameras = cameras;
+        cache.set(BELITUNG_CACHE_KEY, { data: cameras, time: Date.now() });
+        return cameras;
+    } catch (err) {
+        log.warn(`[CCTV Agent] Belitung portal fetch failed: ${err.message}`);
+        return lastBelitungCameras;
+    }
+};
+
+const resolveBelitungCctvUrl = async (lokasi) => {
+    const cameras = await getBelitungCameraList();
+    if (!cameras?.length) return null;
+
+    const pool = cameras.filter((c) => c.isM3u8);
+    if (!pool.length) return null;
+
+    // 1) coba AI, 2) fallback string match (matchByName sudah handle keduanya)
+    let picked = await matchByName(pool, 'name', lokasi, 'Belitung camera');
+    if (!picked) {
+        // cocokkan juga ke nama lokasi/region
+        picked = pool.find((c) => {
+            const hay = `${c.name} ${c.location} ${c.region}`.toLowerCase();
+            return hay.includes(String(lokasi).toLowerCase());
+        }) || null;
+    }
+
+    if (picked) {
+        try {
+            const alive = await cctvService.validateUrl(picked.url);
+            if (alive) {
+                log.success(`[CCTV Agent] Got Belitung stream URL: ${picked.name} → ${picked.url}`);
+                return picked.url;
+            }
+            // Kamera spesifik yang diminta sedang mati — jangan ganti diam-diam ke kamera lain
+            log.warn(`[CCTV Agent] Belitung stream offline: ${picked.name}`);
+            return null;
+        } catch (err) {
+            log.warn(`[CCTV Agent] Belitung camera ${picked.name} failed: ${err.message}`);
+            return null;
+        }
+    }
+
+    // Tidak ada nama yang cocok → pakai kamera pertama yang masih hidup
+    for (const cam of pool) {
+        try {
+            const alive = await cctvService.validateUrl(cam.url);
+            if (!alive) {
+                log.warn(`[CCTV Agent] Belitung stream offline: ${cam.name}`);
+                continue;
+            }
+            log.success(`[CCTV Agent] Got Belitung stream URL (fallback): ${cam.name} → ${cam.url}`);
+            return cam.url;
+        } catch (err) {
+            log.warn(`[CCTV Agent] Belitung camera ${cam.name} failed: ${err.message}`);
+        }
+    }
+    return null;
+};
+
 export const cctvAgent = {
 
     /**
@@ -318,6 +450,15 @@ export const cctvAgent = {
             const locationList = await getBandungLocationList();
             if (locationList?.length > 0) {
                 const names = locationList.map(l => l.nama_lokasi);
+                cache.set(key, { data: names, time: Date.now() });
+                return names;
+            }
+        }
+
+        if (isBelitung(kota)) {
+            const cameras = await getBelitungCameraList();
+            if (cameras?.length > 0) {
+                const names = cameras.map((c) => `${c.name}${c.region ? ` — ${c.region}` : ''}`);
                 cache.set(key, { data: names, time: Date.now() });
                 return names;
             }
@@ -407,31 +548,56 @@ Balas HANYA angka indeksnya saja (misal: 12). Jika tidak ada yang cocok sama sek
                         }
                     }
 
-                    // Fallback: simple string matching
-                    if (!selectedCam) {
-                        selectedCam = cameraList.find(c => {
-                            const cleanText = c.name.toLowerCase();
-                            const cleanTarget = lokasi.toLowerCase();
-                            return cleanText.includes(cleanTarget) || cleanTarget.includes(cleanText) ||
-                                   cleanText.replace(/[^a-z0-9]/g, '').includes(cleanTarget.replace(/[^a-z0-9]/g, ''));
+                    // String matching: kumpulkan SEMUA kandidat. Satu kamera mati ≠ semua mati
+                    // (stream PTZ bertoken & sering 404, kembarannya bisa hidup).
+                    const norm = (s) => String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
+                    const target = norm(lokasi);
+                    const matches = (c) => {
+                        const t = norm(c.name);
+                        return t.includes(target) || target.includes(t);
+                    };
+                    let candidates = cameraList.filter(matches);
+                    if (!candidates.length) {
+                        // longgar: semua kata kunci harus ada (mis. "alun alun" → "Alun-Alun Cianjur")
+                        const words = lokasi.toLowerCase().split(/\s+/).filter((w) => w.length > 2);
+                        candidates = cameraList.filter((c) => {
+                            const t = norm(c.name);
+                            return words.length > 0 && words.every((w) => t.includes(w));
                         });
                     }
+                    // AI match (kalau ada) diprioritaskan di depan daftar.
+                    if (selectedCam && !candidates.some((c) => c.id === selectedCam.id)) {
+                        candidates.unshift(selectedCam);
+                    }
 
-                    if (selectedCam) {
-                        log.system(`[CCTV Agent] Found matching Cianjur camera: ${selectedCam.name} (ID: ${selectedCam.id})`);
-                        // Direct axios call to ATCS API — no Playwright needed!
-                        const { default: axiosLib } = await import('axios');
-                        const apiRes = await axiosLib.get(
-                            `https://atcs.cianjurkab.go.id/get-data-live?id=${selectedCam.id}&uniqueid=&lat=0&long=0`,
-                            { timeout: 10000, headers: { 'Referer': 'https://atcs.cianjurkab.go.id/' } }
-                        );
-                        const responseData = apiRes.data;
-
-                        if (responseData && responseData.success && responseData.data?.url) {
-                            const targetUrl = responseData.data.url;
-                            log.success(`[CCTV Agent] Got Cianjur stream URL via API: ${targetUrl}`);
+                    const { default: axiosLib } = await import('axios');
+                    const { cctvService } = await import('../services/cctvService.js');
+                    let attempted = 0;
+                    for (const cam of candidates) {
+                        if (attempted >= 5) break;
+                        attempted++;
+                        try {
+                            // uniqueid WAJIB terisi: API menulis baris 'cameraviews' dengan kolom
+                            // uniqueid NOT NULL. Kosong → success:false, URL stream tidak keluar.
+                            const uniqueid = `arverz-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+                            const apiRes = await axiosLib.get(
+                                `https://atcs.cianjurkab.go.id/get-data-live?id=${cam.id}&uniqueid=${encodeURIComponent(uniqueid)}&lat=-6.9175&long=107.1436`,
+                                { timeout: 12000, headers: { 'Referer': 'https://atcs.cianjurkab.go.id/' } }
+                            );
+                            const targetUrl = apiRes.data?.data?.url;
+                            if (!apiRes.data?.success || !targetUrl) {
+                                log.warn(`[CCTV Agent] Cianjur ${cam.name}: API returned no stream`);
+                                continue;
+                            }
+                            if (!await cctvService.validateUrl(targetUrl)) {
+                                log.warn(`[CCTV Agent] Cianjur ${cam.name}: stream offline (${targetUrl})`);
+                                continue;
+                            }
+                            log.success(`[CCTV Agent] Got Cianjur stream URL via API: ${cam.name} → ${targetUrl}`);
                             cache.set(key, { data: targetUrl, time: Date.now() });
                             return targetUrl;
+                        } catch (e) {
+                            log.warn(`[CCTV Agent] Cianjur ${cam.name} failed: ${e.message}`);
                         }
                     }
                 }
@@ -455,6 +621,21 @@ Balas HANYA angka indeksnya saja (misal: 12). Jika tidak ada yang cocok sama sek
                 log.warn(`[CCTV Agent] Bandung direct lookup failed: ${err.message}`);
             }
             log.warn(`[CCTV Agent] No stream found for bandung/${lokasi}. Returning null.`);
+            return null;
+        }
+
+        if (isBelitung(kota)) {
+            log.system(`[CCTV Agent] Looking up Belitung camera stream for: ${lokasi}`);
+            try {
+                const targetUrl = await resolveBelitungCctvUrl(lokasi);
+                if (targetUrl) {
+                    cache.set(key, { data: targetUrl, time: Date.now() });
+                    return targetUrl;
+                }
+            } catch (err) {
+                log.warn(`[CCTV Agent] Belitung direct lookup failed: ${err.message}`);
+            }
+            log.warn(`[CCTV Agent] No stream found for belitung/${lokasi}. Returning null.`);
             return null;
         }
 

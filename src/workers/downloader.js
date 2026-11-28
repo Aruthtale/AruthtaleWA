@@ -67,34 +67,96 @@ const generateThumbnail = async (videoPath, outputPath) => {
 };
 
 /**
+ * Deteksi encoder H.264 yang benar-benar ada di ffmpeg sistem.
+ * Fedora pakai `ffmpeg-free` yang TIDAK punya libx264 (cuma libopenh264),
+ * sedangkan Arch punya libx264. Tanpa ini, re-encode selalu gagal di Fedora.
+ */
+let h264EncoderCache;
+const detectH264Encoder = async () => {
+    if (h264EncoderCache !== undefined) return h264EncoderCache;
+    h264EncoderCache = null;
+    try {
+        const { stdout } = await execAsync('ffmpeg -hide_banner -encoders');
+        for (const enc of ['libx264', 'libopenh264']) {
+            if (new RegExp(`\\b${enc}\\b`).test(stdout)) {
+                h264EncoderCache = enc;
+                break;
+            }
+        }
+        log.info(`[Downloader] H.264 encoder terdeteksi: ${h264EncoderCache || 'TIDAK ADA (install ffmpeg lengkap)'}`);
+    } catch (err) {
+        log.warn(`[Downloader] Gagal deteksi encoder ffmpeg: ${err.message}`);
+    }
+    return h264EncoderCache;
+};
+
+const encoderArgs = (enc) => {
+    switch (enc) {
+        case 'libx264': return '-c:v libx264 -preset fast -crf 23';
+        case 'libopenh264': return '-c:v libopenh264 -b:v 2M -g 60 -pix_fmt yuv420p';
+        default: return null;
+    }
+};
+
+/**
  * Ensures a video file uses H.264+AAC codecs for WhatsApp playback compatibility.
  * Re-encodes via ffmpeg if the video uses VP9, AV1, or other unsupported codecs.
  * @param {string} filePath
  */
 const ensureWhatsAppCompatible = async (filePath) => {
     if (!/\.mp4$/i.test(filePath)) return;
+
+    const tempPath = filePath.replace(/\.mp4$/i, '_conv.mp4');
     try {
-        const { stdout: vcodec } = await execAsync(
+        const { stdout: vcodecOut } = await execAsync(
             `ffprobe -v error -select_streams v:0 -show_entries stream=codec_name -of default=noprint_wrappers=1:nokey=1 "${filePath}"`
         );
-        const codec = vcodec.trim().toLowerCase();
+        const vcodec = vcodecOut.trim().toLowerCase();
 
-        if (codec === 'h264') {
-            log.info(`[Downloader] ${path.basename(filePath)} already H.264, skipping re-encode`);
+        let acodec = '';
+        try {
+            const { stdout: acodecOut } = await execAsync(
+                `ffprobe -v error -select_streams a:0 -show_entries stream=codec_name -of default=noprint_wrappers=1:nokey=1 "${filePath}"`
+            );
+            acodec = acodecOut.trim().toLowerCase();
+        } catch { /* video tanpa audio */ }
+
+        const videoOk = vcodec === 'h264';
+        const audioOk = !acodec || acodec === 'aac';
+
+        if (videoOk && audioOk) {
+            log.info(`[Downloader] ${path.basename(filePath)} sudah H.264${acodec ? '+AAC' : ''}, skip re-encode`);
             return;
         }
 
-        log.info(`[Downloader] Re-encoding ${path.basename(filePath)} from ${codec} → H.264 for WhatsApp...`);
-        const tempPath = filePath.replace(/\.mp4$/i, '_h264.mp4');
-        await execAsync(
-            `ffmpeg -i "${filePath}" -c:v libx264 -preset fast -crf 23 -c:a aac -movflags +faststart "${tempPath}" -y`,
-            { timeout: EXEC_TIMEOUT }
-        );
+        // Video sudah H.264, cuma audio yang tidak kompatibel (mis. Opus di MP4)
+        if (videoOk && !audioOk) {
+            log.info(`[Downloader] Audio ${acodec} → AAC (video di-copy)...`);
+            await execAsync(
+                `ffmpeg -i "${filePath}" -c:v copy -c:a aac -b:a 128k -movflags +faststart "${tempPath}" -y`,
+                { timeout: EXEC_TIMEOUT }
+            );
+        } else {
+            const encoder = await detectH264Encoder();
+            const args = encoderArgs(encoder);
+            if (!args) {
+                log.warn(`[Downloader] ${path.basename(filePath)} codec ${vcodec} tidak didukung WhatsApp dan tidak ada encoder H.264.`);
+                log.warn(`[Downloader] Fix: sudo dnf swap ffmpeg-free ffmpeg --allowerasing`);
+                return; // biarkan file asli, jangan dihapus
+            }
+            log.info(`[Downloader] Re-encode ${vcodec}${acodec ? '/' + acodec : ''} → H.264/AAC pakai ${encoder}...`);
+            await execAsync(
+                `ffmpeg -i "${filePath}" ${args} -c:a aac -b:a 128k -movflags +faststart "${tempPath}" -y`,
+                { timeout: EXEC_TIMEOUT }
+            );
+        }
+
         fs.unlinkSync(filePath);
         fs.renameSync(tempPath, filePath);
-        log.success(`[Downloader] Re-encoded ${path.basename(filePath)} to H.264 successfully`);
+        log.success(`[Downloader] ${path.basename(filePath)} siap diputar di WhatsApp`);
     } catch (err) {
-        log.warn(`[Downloader] Re-encode check failed, keeping original: ${err.message}`);
+        log.warn(`[Downloader] Re-encode gagal, pakai file asli: ${err.message}`);
+        try { if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath); } catch { /* ignore */ }
     }
 };
 
@@ -112,6 +174,93 @@ const embedAudioMetadata = async (filePath, title, artist = 'Aruthtale AI') => {
     } catch (err) {
         log.warn(`Failed to embed metadata: ${err.message}`);
     }
+};
+
+/**
+ * Cari binary gallery-dl. systemd --user tidak mewarisi PATH shell, dan gallery-dl
+ * di mesin ini dipasang di venv user (~/.local/venvs/gallery-dl), jadi tidak selalu
+ * ketemu lewat nama saja.
+ * @returns {string|null} path absolut, atau null kalau tidak ada
+ */
+const resolveGalleryDl = () => {
+    const home = process.env.HOME || '';
+    const candidates = [
+        process.env.GALLERY_DL_PATH,
+        home ? path.join(home, '.local/bin/gallery-dl') : null,
+        home ? path.join(home, '.local/venvs/gallery-dl/bin/gallery-dl') : null,
+        '/usr/local/bin/gallery-dl',
+        '/usr/bin/gallery-dl'
+    ].filter(Boolean);
+    for (const c of candidates) {
+        try { if (fs.existsSync(c)) return c; } catch { /* ignore */ }
+    }
+    return null;
+};
+
+/**
+ * Resolve file cookies ke path absolut, hanya kalau benar-benar ada.
+ * @returns {string|null}
+ */
+const resolveCookiesFile = () => {
+    const p = settings.cookiesPath;
+    if (!p) return null;
+    const abs = path.isAbsolute(p) ? p : path.resolve(process.cwd(), p);
+    try { return fs.existsSync(abs) ? abs : null; } catch { return null; }
+};
+
+/**
+ * Cek apakah file cookies berisi cookie untuk domain tertentu.
+ * @param {string|null} file
+ * @param {string} domain contoh: 'instagram.com'
+ */
+const cookiesHasDomain = (file, domain) => {
+    if (!file) return false;
+    try {
+        const raw = fs.readFileSync(file, 'utf8');
+        return raw.toLowerCase().includes(domain) || raw.includes('sessionid');
+    } catch { return false; }
+};
+
+/**
+ * Cari semua file gambar di direktori (rekursif).
+ * @param {string} dir
+ * @returns {string[]}
+ */
+const findImages = (dir) => {
+    const out = [];
+    if (!fs.existsSync(dir)) return out;
+    for (const entry of fs.readdirSync(dir)) {
+        const full = path.join(dir, entry);
+        const stat = fs.statSync(full);
+        if (stat.isDirectory()) out.push(...findImages(full));
+        else if (/\.(jpg|jpeg|png|webp|gif)$/i.test(full) && stat.size > 1024) out.push(full);
+    }
+    return out.sort();
+};
+
+/**
+ * Pesan error khusus untuk !img (gallery-dl / yt-dlp).
+ */
+const mapImageError = (rawLog, url) => {
+    const msg = String(rawLog || '');
+    const isIg = /instagram\.com/i.test(url);
+
+    if (!resolveGalleryDl() && !msg.trim()) {
+        return '❌ *gallery-dl belum terpasang.* Jalankan: `pip install --user gallery-dl` (atau lewat venv) lalu restart bot.';
+    }
+    if (isIg && /login|redirect to login|sessionid|401|403/i.test(msg)) {
+        return '❌ *Instagram wajib login.* Export cookies `instagram.com` (cookie `sessionid` + `csrftoken`) ke `cookies.txt`, lalu restart bot. Tanpa itu Instagram menolak semua link publik.';
+    }
+    if (/login|redirect to login/i.test(msg)) {
+        return '❌ Platform ini minta login. Update `cookies.txt` dengan cookies akun kamu, lalu restart bot.';
+    }
+    if (/404|not found|does not exist/i.test(msg)) {
+        return '❌ Postingan tidak ditemukan atau sudah dihapus.';
+    }
+    if (/Unsupported URL|No suitable extractor/i.test(msg)) {
+        return '❌ Link tidak didukung untuk ekstraksi gambar.';
+    }
+    return `❌ Gagal mengambil gambar: ${msg.split('\n').filter(Boolean).slice(-1)[0]?.slice(0, 200) || 'tidak ada gambar ditemukan'}`;
 };
 
 export const downloaderService = {
@@ -204,7 +353,7 @@ export const downloaderService = {
                             `--socket-timeout 30 ` +
                             `--user-agent "${userAgent}" ` +
                             `--no-warnings ` +
-                            `-o "${outputSubDir}/%(playlist_index)s_%(title)s.%(ext)s" ` +
+                            `-o "${outputSubDir}/%(autonumber)03d_%(title)s.%(ext)s" ` +
                             `"${url}"`;
             
             log.info(`Executing batch: ${command}`);
@@ -234,12 +383,15 @@ export const downloaderService = {
                 files.push({
                     filePath,
                     thumbnailPath: thumbPath,
+                    size: fs.existsSync(filePath) ? fs.statSync(filePath).size : 0,
                     title: entry.title || fileName,
                     duration: entry.duration_string || 'N/A'
                 });
             }
 
-            const totalSizeMb = (totalSize / (1024 * 1024)).toFixed(2);
+            // Ukuran asli dari file di disk (metadata filesize sering 0/kosong)
+            const realBytes = files.reduce((acc, f) => acc + (f.size || 0), 0);
+            const totalSizeMb = ((realBytes || totalSize) / (1024 * 1024)).toFixed(2);
             log.success(`Batch download complete: ${totalSizeMb}MB`);
             
             // 📊 Log Usage
@@ -333,58 +485,65 @@ export const downloaderService = {
     downloadImages: async (url, userId) => {
         const timestamp = Date.now();
         const outputSubDir = path.join(DOWNLOAD_DIR, `img_${timestamp}`);
-        
+
         if (!fs.existsSync(outputSubDir)) fs.mkdirSync(outputSubDir, { recursive: true });
 
         log.info(`Extracting images from: ${url}`);
-        
+
+        const userAgent = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+        const cookieFile = resolveCookiesFile();
+        const cookieArg = cookieFile ? `--cookies "${cookieFile}"` : '';
+        const gdl = resolveGalleryDl();
+
+        if (!cookieFile && settings.cookiesPath) {
+            log.warn(`File cookies tidak ditemukan: ${settings.cookiesPath} — lanjut tanpa cookies`);
+        }
+        if (/instagram\.com/i.test(url) && cookieFile && !cookiesHasDomain(cookieFile, 'instagram.com')) {
+            log.warn('cookies.txt tidak berisi cookie instagram.com — Instagram kemungkinan menolak (perlu sessionid)');
+        }
+
+        // Daftar percobaan berurutan. gallery-dl paling bagus untuk galeri/slideshow,
+        // yt-dlp jadi cadangan (mis. carousel Instagram / foto TikTok).
+        const attempts = [];
+        if (gdl) {
+            attempts.push({
+                name: 'gallery-dl',
+                cmd: `"${gdl}" ${cookieArg} --user-agent "${userAgent}" -D "${outputSubDir}" "${url}"`.replace(/\s+/g, ' ')
+            });
+        }
+        attempts.push({
+            name: 'yt-dlp',
+            // --playlist-end (bukan --no-playlist): carousel IG itu "playlist" gambar,
+            // jadi butuh playlist supaya semua foto ikut, tapi dibatasi 30.
+            cmd: `yt-dlp ${cookieArg} --no-warnings --playlist-end 30 --user-agent "${userAgent}" -o "${outputSubDir}/%(autonumber)03d_%(id)s.%(ext)s" "${url}"`.replace(/\s+/g, ' ')
+        });
+
+        let lastLog = '';
         try {
-            // gallery-dl -d <directory> <url>
-            // Switched to configured browser and added User-Agent for better spoofing
-            const userAgent = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
-            const browser = settings.browserCookies;
-            const cookiesArg = settings.cookiesPath ? `--cookies "${settings.cookiesPath}"` : `--cookies-from-browser ${browser}`;
-            
-            let command = `gallery-dl ${cookiesArg} --user-agent "${userAgent}" -D "${outputSubDir}" "${url}"`;
-            
-            try {
-                await execAsync(command);
-            } catch (err) {
-                if (err.message.includes('log in') && browser === 'chrome' && !settings.cookiesPath) {
-                    log.info('Chrome cookies failed for gallery-dl, trying Firefox fallback...');
-                    command = `gallery-dl --cookies-from-browser firefox --user-agent "${userAgent}" -D "${outputSubDir}" "${url}"`;
-                    await execAsync(command);
-                } else {
-                    throw err;
+            for (const attempt of attempts) {
+                try {
+                    log.info(`!img via ${attempt.name}...`);
+                    await execAsync(attempt.cmd, { timeout: EXEC_TIMEOUT, maxBuffer: 20 * 1024 * 1024 });
+                } catch (err) {
+                    lastLog += `[${attempt.name}] ${err.stderr || err.message || ''}\n`;
+                    log.warn(`!img ${attempt.name} gagal: ${(err.stderr || err.message || '').split('\n')[0]}`);
                 }
+
+                const images = findImages(outputSubDir);
+                if (images.length > 0) {
+                    log.info(`!img ${attempt.name}: ${images.length} gambar`);
+                    return { images, tempDir: outputSubDir };
+                }
+                lastLog += `[${attempt.name}] tidak ada file gambar\n`;
             }
 
-            // Recursively find all images in the output directory
-            const findFiles = (dir) => {
-                let results = [];
-                const list = fs.readdirSync(dir);
-                list.forEach(file => {
-                    file = path.join(dir, file);
-                    const stat = fs.statSync(file);
-                    if (stat && stat.isDirectory()) {
-                        results = results.concat(findFiles(file));
-                    } else {
-                        if (/\.(jpg|jpeg|png|webp|gif)$/i.test(file)) {
-                            results.push(file);
-                        }
-                    }
-                });
-                return results;
-            };
-
-            const images = findFiles(outputSubDir);
-            return {
-                images,
-                tempDir: outputSubDir
-            };
+            // Tidak ada gambar sama sekali → bersihkan folder kosong
+            try { fs.rmSync(outputSubDir, { recursive: true, force: true }); } catch { /* ignore */ }
+            throw new Error(mapImageError(lastLog, url));
         } catch (error) {
             log.error('Image download error:', error.message);
-            throw new Error(mapError(error));
+            try { fs.rmSync(outputSubDir, { recursive: true, force: true }); } catch { /* ignore */ }
+            throw error;
         }
     },
 
@@ -437,7 +596,7 @@ export const downloaderService = {
                             `${cookiesArg} ` +
                             `--user-agent "${userAgent}" ` +
                             `--no-warnings ` +
-                            `-o "${outputSubDir}/%(playlist_index)s_%(title)s.%(ext)s" ` +
+                            `-o "${outputSubDir}/%(autonumber)03d_%(title)s.%(ext)s" ` +
                             `"${url}"`;
             
             log.info(`Executing audio extraction: ${command}`);

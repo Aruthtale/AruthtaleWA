@@ -63,6 +63,14 @@ export const routeCommand = async (sock, m, text) => {
     const realSender = m.key.participant || remoteJid;
     const senderNumber = realSender.split('@')[0];
 
+    // WhatsApp kadang mengirim LID (@lid), kadang nomor telepon (@s.whatsapp.net)
+    // untuk orang yang sama. Kumpulkan semua bentuk ID-nya supaya auth tidak
+    // gagal hanya karena beda format JID.
+    const altNumbers = [m.key.participantPn, m.key.senderPn, m.key.participantLid, m.key.senderLid, m.key.remoteJidAlt]
+        .filter(Boolean)
+        .map((jid) => String(jid).split('@')[0])
+        .filter((n, i, arr) => n && n !== senderNumber && arr.indexOf(n) === i);
+
     // 1. Alias handling
     const aliases = {
         'help': 'menu',
@@ -108,8 +116,13 @@ export const routeCommand = async (sock, m, text) => {
     }
 
     // 4. Access Control
-    const isOwner = senderNumber === settings.ownerNumber;
-    const isAuthorized = await authService.isAuthorized(senderNumber);
+    const isOwner = senderNumber === settings.ownerNumber || altNumbers.includes(settings.ownerNumber);
+    let isAuthorized = await authService.isAuthorized(senderNumber);
+    if (!isAuthorized) {
+        for (const alt of altNumbers) {
+            if (await authService.isAuthorized(alt)) { isAuthorized = true; break; }
+        }
+    }
 
     // Attach to message object for commands to use
     m.isOwner = isOwner;

@@ -45,10 +45,18 @@ const buildRequestHeaders = (url) => {
     return headers;
 };
 
+/**
+ * Bangun argumen -headers ffmpeg HANYA jika memang butuh Referer.
+ * Kalau header dikirim tanpa perlu, server di balik Cloudflare (mis. hls.belitung.go.id)
+ * membalas 403 Forbidden walau stream-nya hidup.
+ */
 const buildFfmpegHeaderArg = (url) => {
     const referer = getStreamReferer(url);
-    const parts = ['User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'];
-    if (referer) parts.push(`Referer: ${referer}`);
+    if (!referer) return null;
+    const parts = [
+        'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+        `Referer: ${referer}`,
+    ];
     return parts.map((h) => `${h}\\r\\n`).join('');
 };
 
@@ -103,7 +111,8 @@ export const cctvService = {
                 // HLS live streams (e.g. Bandung ATCS) hang with -reconnect flags — use short probe instead
                 log.system(`Capturing CCTV frame from HLS stream: ${url}`);
                 const headerArg = buildFfmpegHeaderArg(url);
-                const cmd = `ffmpeg -y -headers "${headerArg}" -analyzeduration 5000000 -probesize 5000000 -rw_timeout 15000000 -i "${url}" -frames:v 1 -update 1 -q:v 2 "${outputPath}"`;
+                const headerOpt = headerArg ? `-headers "${headerArg}" ` : '';
+                const cmd = `ffmpeg -y ${headerOpt}-analyzeduration 5000000 -probesize 5000000 -rw_timeout 15000000 -i "${url}" -frames:v 1 -update 1 -q:v 2 "${outputPath}"`;
                 await execAsync(cmd, { timeout: 30000 });
 
                 if (!fs.existsSync(outputPath) || fs.statSync(outputPath).size < 1000) {
