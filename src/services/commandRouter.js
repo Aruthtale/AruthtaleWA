@@ -96,7 +96,7 @@ export const routeCommand = async (sock, m, text) => {
     m.isAuthorized = isAuthorized;
 
     const authorizedCommands = ['stiker', 'removebg', 'mp3'];
-    const publicCommands = ['dl', 'img', 'menu', 'help'];
+    const publicCommands = ['dl', 'img', 'myid', 'menu', 'help'];
     const isPublic = publicCommands.includes(targetCommand);
     const isAuthorizedCommand = authorizedCommands.includes(targetCommand);
 

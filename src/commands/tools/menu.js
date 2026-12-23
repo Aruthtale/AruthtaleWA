@@ -26,6 +26,7 @@ export default async (sock, m) => {
         `│    Bandung, Cianjur, Belitung · owner-only\n` +
         `│\n` +
         `│ 🔑 *AKSES*\n` +
+        `│  • !myid — lihat nomor/ID WhatsApp kamu\n` +
         `│  • !auth add <nomor> — user terverifikasi · owner-only\n` +
         `╰───────────────\n`;
 
