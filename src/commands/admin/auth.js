@@ -1,10 +1,8 @@
 import { authService } from '../../services/authService.js';
-import { settings } from '../../config/settings.js';
 
 export default async (sock, m, args) => {
     const remoteJid = m.key.remoteJid;
-    const senderNumber = remoteJid.split('@')[0];
-    const isOwner = senderNumber === settings.ownerNumber;
+    const isOwner = m.isOwner;
 
     if (!isOwner) {
         return await sock.sendMessage(remoteJid, { text: '❌ Hanya Owner yang bisa mengelola hak akses.' }, { quoted: m });

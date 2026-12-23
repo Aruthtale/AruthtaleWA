@@ -9,6 +9,7 @@ export default async (sock, m) => {
         `│  • !stiker — gambar/video → stiker\n` +
         `│  • !stiker <link> — Pinterest, IG, TikTok, video\n` +
         `│  • !stiker <pack LINE/Telegram> — seluruh pack\n` +
+        `│    video dengan audio otomatis jadi stiker bersuara\n` +
         `│    (opsional: --anim / --static)\n` +
         `│\n` +
         `│ ✂️ *REMOVE BACKGROUND*\n` +
@@ -25,7 +26,7 @@ export default async (sock, m) => {
         `│    Bandung, Cianjur, Belitung · owner-only\n` +
         `│\n` +
         `│ 🔑 *AKSES*\n` +
-        `│  • !auth add <nomor> — user terverifikasi\n` +
+        `│  • !auth add <nomor> — user terverifikasi · owner-only\n` +
         `╰───────────────\n`;
 
     await sock.sendMessage(m.key.remoteJid, { text }, { quoted: m });

@@ -1,5 +1,5 @@
 import { downloadMediaMessage } from '@whiskeysockets/baileys';
-import { createSticker, createAnimatedSticker, extractVideoFrame } from '../../utils/sticker.js';
+import { createSticker, createAnimatedSticker, createStickerSound, extractVideoFrame } from '../../utils/sticker.js';
 import { buildLinePack, isLinePackUrl, getLineProductId } from '../../utils/lineStickers.js';
 import { buildTelegramPack, isTelegramPackUrl, getTelegramSetName, getTelegramToken } from '../../utils/telegramStickers.js';
 import { downloaderService } from '../../workers/downloader.js';
@@ -17,11 +17,12 @@ Bot otomatis mendeteksi sumbernya, kamu tidak perlu pilih command lain.
 *Cara pakai:*
 1. Balas/kirim gambar atau video dengan caption \`!stiker\`
 2. Link gambar langsung → stiker diam
-3. Link video (TikTok/IG/reels/YouTube) → stiker bergerak
-4. Link Pinterest (pin.it / pinterest.com/pin/...) → otomatis foto atau video
-5. Link pack LINE (store.line.me/stickershop/product/...) → *seluruh pack* dikirim,
+3. Link video (TikTok/IG/reels/YouTube) → stiker bergerak; audio ikut otomatis kalau ada
+4. Video dengan audio → stiker bersuara (maks 30 detik)
+5. Link Pinterest (pin.it / pinterest.com/pin/...) → otomatis foto atau video
+6. Link pack LINE (store.line.me/stickershop/product/...) → *seluruh pack* dikirim,
    stiker animasi LINE tetap bergerak
-6. Link pack Telegram (t.me/addstickers/...) → seluruh pack (butuh TELEGRAM_BOT_TOKEN di .env)
+7. Link pack Telegram (t.me/addstickers/...) → seluruh pack (butuh TELEGRAM_BOT_TOKEN di .env)
 
 *Opsional:*
 - \`!stiker --anim <link>\` → paksa jadi stiker bergerak
@@ -104,6 +105,28 @@ const toSticker = async (buffer, { animated = false, ext = 'mp4' } = {}) => {
         return out;
     } finally {
         try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp); } catch { /* ignore */ }
+    }
+};
+
+/**
+ * Ambil audio dari buffer video untuk sound sticker. Gagal audio tidak menggagalkan stiker.
+ * @param {Buffer} buffer
+ * @param {string} ext
+ * @returns {Promise<Buffer|null>}
+ */
+const extractSoundFromBuffer = async (buffer, ext = 'mp4') => {
+    const tmp = path.join(os.tmpdir(), `stiker_sound_src_${Date.now()}.${ext}`);
+    let soundPath = null;
+    try {
+        fs.writeFileSync(tmp, buffer);
+        soundPath = await createStickerSound(tmp);
+        return soundPath ? fs.readFileSync(soundPath) : null;
+    } catch (error) {
+        log.warn(`Ekstrak audio stiker gagal: ${error.message}`);
+        return null;
+    } finally {
+        try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp); } catch { /* ignore */ }
+        try { if (soundPath && fs.existsSync(soundPath)) fs.unlinkSync(soundPath); } catch { /* ignore */ }
     }
 };
 
@@ -322,7 +345,10 @@ export default async (sock, m, args) => {
                     animated: sources[i].animated,
                     ext: sources[i].ext
                 });
-                await sock.sendMessage(remoteJid, { sticker });
+                const sound = sources[i].animated && sources[i].ext !== 'gif'
+                    ? await extractSoundFromBuffer(sources[i].buffer, sources[i].ext)
+                    : null;
+                await sock.sendMessage(remoteJid, sound ? { sticker, sound } : { sticker });
                 sent++;
                 if (sources.length > 1) await sleep(400);
             } catch (e) {

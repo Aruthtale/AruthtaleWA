@@ -104,6 +104,32 @@ export const createAnimatedSticker = async (inputPath, opts = {}) => {
 };
 
 /**
+ * Ambil audio dari video untuk sound sticker: Ogg Opus mono, maks 30 detik.
+ * @param {string} inputPath
+ * @returns {Promise<string|null>} Path .ogg, atau null kalau sumber tidak punya audio.
+ */
+export const createStickerSound = async (inputPath) => {
+    const outputPath = path.join(os.tmpdir(), `sticker_sound_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.ogg`);
+    try {
+        await execAsync(
+            `ffmpeg -y -i "${inputPath}" -vn -map 0:a:0 ` +
+            `-c:a libopus -b:a 48k -ac 1 -ar 48000 -t 30 "${outputPath}"`,
+            { timeout: 60000 }
+        );
+
+        if (!fs.existsSync(outputPath) || fs.statSync(outputPath).size === 0) return null;
+        if (fs.statSync(outputPath).size > 1000 * 1000) {
+            throw new Error('Audio stiker melebihi 1 MB.');
+        }
+        return outputPath;
+    } catch (error) {
+        try { if (fs.existsSync(outputPath)) fs.unlinkSync(outputPath); } catch { /* ignore */ }
+        if (error.message === 'Audio stiker melebihi 1 MB.') throw error;
+        return null;
+    }
+};
+
+/**
  * Ambil satu frame dari video (dipakai untuk mode --static pada link video).
  * @param {string} inputPath
  * @returns {Promise<string>} path PNG hasil frame
